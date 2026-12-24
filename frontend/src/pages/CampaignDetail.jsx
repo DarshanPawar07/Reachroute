@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { submitCampaign } from '../lib/submitCampaign.js';
 import { api, downloadFile } from '../api.js';
 import { KINDS, fmtDate, fmtSize } from '../lib/kinds.js';
 import SchedulePicker from '../components/SchedulePicker.jsx';
@@ -59,35 +60,40 @@ export default function CampaignDetail({ kind }) {
   const [again, setAgain] = useState({ failed: true, unsent: true, maybe: false, undelivered: false }); // who to send to again
   const navigate = useNavigate();
 
-  const load = useCallback(async () => {
+  const latest = useRef(0);
+  const polling = useRef(false);
+  const load = useCallback(async (background = false) => {
+    if (background && polling.current) return;
+    if (background) polling.current = true;
+    const version = ++latest.current;
     try {
-      setData(await api(`${k.api}/${id}`));
+      const response = await api(k.api + '/' + id);
+      if (version === latest.current) setData(response);
     } catch (e) {
-      setError(e.message);
-      setErrorCode(e.code || '');
+      if (version === latest.current) {
+        setError(e.message);
+        setErrorCode(e.code || '');
+      }
+    } finally {
+      if (background) polling.current = false;
     }
   }, [k.api, id]);
 
   useEffect(() => {
+    setData(null);
+    setBusy(false);
     load();
+    return () => { latest.current++; };
   }, [load]);
 
   const status = data?.campaign.status;
-
-  // WhatsApp: delivery confirmations keep arriving after the last message went out, so keep looking for a while.
   const stillWaiting = kind === 'whatsapp' && data?.campaign.delivery?.waiting > 0 && ['completed', 'paused', 'cancelled'].includes(status);
   useEffect(() => {
-    if (!stillWaiting) return undefined;
-    const timer = setInterval(load, 20000);
+    const delay = stillWaiting ? 20000 : ['running', 'preparing'].includes(status) ? 3000 : 0;
+    if (!delay || busy) return;
+    const timer = setInterval(() => load(true), delay);
     return () => clearInterval(timer);
-  }, [stillWaiting, load]);
-
-  // Keep the numbers live while the campaign is running.
-  useEffect(() => {
-    if (status !== 'running' && status !== 'preparing') return undefined;
-    const timer = setInterval(load, 3000);
-    return () => clearInterval(timer);
-  }, [status, load]);
+  }, [status, stillWaiting, busy, load]);
 
   const act = async (action, body) => {
     if (action === 'cancel' && !await askConfirm('Cancel this campaign? Messages not yet sent will not be sent.')) return;
@@ -139,7 +145,9 @@ export default function CampaignDetail({ kind }) {
     setBusy(true);
     setError('');
     try {
-      const out = await api(`${k.api}/${id}/resend`, { method: 'POST', body: { who, includeMaybeDelivered: again.failed && again.maybe, includeUndelivered: again.undelivered } });
+      const out = await submitCampaign(k.api + '/' + id + '/resend', {
+        who, includeMaybeDelivered: again.failed && again.maybe, includeUndelivered: again.undelivered,
+      });
       navigate(`${k.base}/campaigns/${out.campaign._id}`);
     } catch (e) {
       setError(e.message);
@@ -174,9 +182,9 @@ export default function CampaignDetail({ kind }) {
   const { campaign: c, recipients } = data;
   const pending = Math.max(0, c.total - c.sentCount - c.failedCount - c.skippedCount);
   const canPause = c.status === 'running';
-  const canResume = c.status === 'paused';
+  const canResume = kind !== 'email' && c.status === 'paused';
   const canCancel = c.status === 'running' || c.status === 'paused';
-  const canRetry = c.failedCount > 0 && ['running', 'paused', 'completed'].includes(c.status);
+  const canRetry = kind !== 'email' && c.failedCount > 0 && ['running', 'paused', 'completed'].includes(c.status);
   const hasMaybeDelivered = recipients.some((r) => r.status === 'failed' && r.ambiguous);
 
   return (
@@ -186,13 +194,13 @@ export default function CampaignDetail({ kind }) {
         subtitle={`${k.label} campaign · started ${fmtDate(c.createdAt)}`}
         actions={
           <>
-            <Button variant="secondary" onClick={() => navigate(`${k.base}/new?from=${c._id}`)}>
+            {kind !== 'email' && <Button variant="secondary" onClick={() => navigate(`${k.base}/new?from=${c._id}`)}>
               Duplicate
-            </Button>
+            </Button>}
             <Button variant="secondary" onClick={downloadReport}>
               Download report (CSV)
             </Button>
-            <Link to={k.base} className="self-center text-sm underline">
+            <Link to={k.base} className="self-center inline-flex min-h-11 min-w-11 items-center justify-center text-sm underline">
               Back
             </Link>
           </>
@@ -265,7 +273,7 @@ export default function CampaignDetail({ kind }) {
 
         {c.delivery && c.delivery.tracked > 0 && <DeliveryCard d={c.delivery} />}
 
-        {c.resendable && c.resendable.failed + c.resendable.maybe + c.resendable.unsent + (c.resendable.undelivered || 0) > 0 && (
+        {kind !== 'email' && c.resendable && c.resendable.failed + c.resendable.maybe + c.resendable.unsent + (c.resendable.undelivered || 0) > 0 && (
           <Card className="space-y-3">
             <div>
               <h2 className="text-lg font-semibold">Send again</h2>
@@ -310,7 +318,7 @@ export default function CampaignDetail({ kind }) {
           <Card className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold">Schedule</h2>
-              {['running', 'paused'].includes(c.status) && !editing && (
+              {kind !== 'email' && ['running', 'paused'].includes(c.status) && !editing && (
                 <Button variant="secondary" onClick={() => setEditing(scheduleFromCampaign(c))}>
                   Change schedule
                 </Button>
@@ -359,7 +367,7 @@ export default function CampaignDetail({ kind }) {
           <Card>
             <h2 className="mb-1 text-lg font-semibold">A/B test</h2>
             <p className="mb-3 text-sm text-stone-600">How each subject line did. Replies are the best sign of interest here, because opens are not tracked.</p>
-            <table className="w-full text-left text-sm">
+            <table className="stack-table w-full text-left text-sm">
               <thead className="text-[0.8rem] font-semibold text-stone-500">
                 <tr>
                   <th className="py-2 pr-3">Version</th>
@@ -375,14 +383,14 @@ export default function CampaignDetail({ kind }) {
               <tbody className="divide-y divide-stone-100 tabular-nums">
                 {['A', 'B'].map((v) => (
                   <tr key={v}>
-                    <td className="py-2 pr-3 font-medium">{v}</td>
-                    <td className="py-2 pr-3">{c.variants[v].people}</td>
-                    <td className="py-2 pr-3">{c.variants[v].sent}</td>
-                    <td className="py-2 pr-3">{c.variants[v].failed}</td>
-                    <td className="py-2 pr-3">{c.variants[v].bounced}</td>
-                    <td className="py-2 pr-3">{c.variants[v].complaints}</td>
-                    <td className="py-2 pr-3">{c.variants[v].unsubscribed}</td>
-                    <td className="py-2 font-medium">{c.variants[v].replies || 0}</td>
+                    <td data-label="Version" className="py-2 pr-3 font-medium">{v}</td>
+                    <td data-label="People" className="py-2 pr-3">{c.variants[v].people}</td>
+                    <td data-label="Sent" className="py-2 pr-3">{c.variants[v].sent}</td>
+                    <td data-label="Failed" className="py-2 pr-3">{c.variants[v].failed}</td>
+                    <td data-label="Bounced" className="py-2 pr-3">{c.variants[v].bounced}</td>
+                    <td data-label="Spam reports" className="py-2 pr-3">{c.variants[v].complaints}</td>
+                    <td data-label="Unsubscribed" className="py-2 pr-3">{c.variants[v].unsubscribed}</td>
+                    <td data-label="Replies" className="py-2 font-medium">{c.variants[v].replies || 0}</td>
                   </tr>
                 ))}
               </tbody>
@@ -393,30 +401,30 @@ export default function CampaignDetail({ kind }) {
         <Card>
           <h2 className="mb-3 text-lg font-semibold">Recipients</h2>
           <div className="max-h-96 overflow-auto">
-            <table className="w-full text-left text-sm">
+            <table className="stack-table w-full text-left text-sm">
               <thead className="sticky top-0 bg-white text-[0.8rem] font-semibold text-stone-500">
                 <tr>
                   <th className="py-2 pr-3">Name</th>
                   <th className="py-2 pr-3">{k.contactLabel}</th>
                   <th className="py-2 pr-3">Status</th>
-                  {kind === 'whatsapp' && <th className="py-2 pr-3">Delivery</th>}
+                  {kind === 'whatsapp' && <th className="whitespace-nowrap py-2 pr-3">Delivery</th>}
                   <th className="py-2">Note</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
                 {recipients.map((r) => (
                   <tr key={r._id}>
-                    <td className="py-2 pr-3">{r.name || '-'}</td>
-                    <td className="py-2 pr-3">{r[k.contactKey]}</td>
-                    <td className="py-2 pr-3">
+                    <td data-label="Name" className="py-2 pr-3">{r.name || '-'}</td>
+                    <td data-label={k.contactLabel} className={kind === 'whatsapp' ? 'py-2 pr-3 md:whitespace-nowrap' : 'py-2 pr-3'}>{r[k.contactKey]}</td>
+                    <td data-label="Status" className="py-2 pr-3 md:whitespace-nowrap">
                       <Badge status={r.status} />
                     </td>
                     {kind === 'whatsapp' && (
-                      <td className="py-2 pr-3">
+                      <td data-label="Delivery" className="py-2 pr-3">
                         <DeliveryBadge value={r.delivery} />
                       </td>
                     )}
-                    <td className="py-2 text-xs text-stone-500">{r.error || (r.sentAt ? fmtDate(r.sentAt) : '')}</td>
+                    <td data-label="Note" className="py-2 text-xs text-stone-500">{r.error || (r.sentAt ? fmtDate(r.sentAt) : '')}</td>
                   </tr>
                 ))}
               </tbody>

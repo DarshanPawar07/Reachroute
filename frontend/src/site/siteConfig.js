@@ -1,10 +1,12 @@
 // The facts about the business that appear on the public pages. Change them here, nowhere else.
 
+import { API_BASE } from '../lib/apiBase.js';
+
 const env = import.meta.env || {};
 
 export const SITE = {
   name: 'Reachroute',
-  tagline: 'Bulk WhatsApp and email campaigns from one place',
+  tagline: 'Bulk WhatsApp campaigns from one place',
   // Shown on the Contact page and in search results. Set VITE_CONTACT_EMAIL in the frontend environment (Vercel / Netlify).
   contactEmail: env.VITE_CONTACT_EMAIL || '',
   // The legal name of whoever runs the service, for the footer and the About page. Set VITE_LEGAL_NAME to your own.
@@ -12,7 +14,7 @@ export const SITE = {
   // How quickly you answer messages. Only promise what you will keep.
   replyTime: 'We usually reply within two working days.',
   // The backend address (legal pages are served from there).
-  apiBase: env.VITE_API_URL || 'http://localhost:4000',
+  apiBase: API_BASE,
 };
 
 /** Paths of the pages that need no login. Used by links, the sitemap and the pre-render step. */

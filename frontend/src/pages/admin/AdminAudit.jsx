@@ -38,7 +38,7 @@ export default function AdminAudit() {
       {data && (
         <Card>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="stack-table w-full text-left text-sm">
               <thead className="text-[0.8rem] font-semibold text-stone-500">
                 <tr>
                   <th className="py-2 pr-3">When</th>
@@ -51,11 +51,11 @@ export default function AdminAudit() {
               <tbody className="divide-y divide-stone-100 align-top">
                 {data.entries.map((e) => (
                   <tr key={e.id}>
-                    <td className="whitespace-nowrap py-2 pr-3 text-xs text-stone-500">{fmtDate(e.at)}</td>
-                    <td className="py-2 pr-3 font-mono text-xs">{e.action}</td>
-                    <td className="py-2 pr-3 text-xs">{e.actor?.email || (e.actor ? 'account' : 'command line')}</td>
-                    <td className="py-2 pr-3 text-xs">{e.target?.email || ''}</td>
-                    <td className="py-2 text-xs text-stone-600">{e.detail}</td>
+                    <td data-label="When" className="whitespace-nowrap py-2 pr-3 text-xs text-stone-500">{fmtDate(e.at)}</td>
+                    <td data-label="Action" className="py-2 pr-3 font-mono text-xs">{e.action}</td>
+                    <td data-label="By" className="py-2 pr-3 text-xs">{e.actor?.email || (e.actor ? 'account' : 'command line')}</td>
+                    <td data-label="On" className="py-2 pr-3 text-xs">{e.target?.email || ''}</td>
+                    <td data-label="Detail" className="py-2 text-xs text-stone-600">{e.detail}</td>
                   </tr>
                 ))}
                 {data.entries.length === 0 && (

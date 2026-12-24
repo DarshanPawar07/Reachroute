@@ -211,7 +211,7 @@ export default function Usage() {
         {data && (
           <div style={{ opacity: loading ? 0.6 : 1 }} className="space-y-4">
             <ChannelCard title="WhatsApp" s={data.whatsapp} days={data.days} />
-            <ChannelCard title="Email" s={data.email} days={data.days} />
+            <ChannelCard title="Email history (paused)" s={data.email} days={data.days} />
             <Card>
               <h2 className="mb-3 text-lg font-semibold">People who said no</h2>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

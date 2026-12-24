@@ -29,6 +29,7 @@ const { User, Plan, Subscription, Recipient, Campaign, BillingEvent } = models;
 
 const PASSWORD = 'correct horse battery';
 const T = { skip, timeout: 30_000 };
+const recoverEnd = Math.floor(Date.now() / 1000) + 10 * 86400;
 const tag = `bil${Date.now().toString(36)}`;
 const made = [];
 const planKeys = [];
@@ -51,6 +52,7 @@ before(async () => {
     const body = init.body ? JSON.parse(init.body) : {};
     rzpCalls.push({ url, method: init.method, body });
     const json = (o) => ({ ok: true, status: 200, json: async () => o });
+    if (url.endsWith(tag + '_recover')) return json({ status: 'active', paid_count: 1, current_end: recoverEnd });
     if (url.endsWith('/plans')) return json({ id: `plan_${Math.random().toString(36).slice(2, 8)}` });
     if (url.endsWith('/subscriptions')) return json({ id: `sub_${tag}_${rzpCalls.length}`, status: 'created' });
     if (url.includes('/cancel')) return json({ status: 'cancelled' });
@@ -419,6 +421,12 @@ test('pay by UPI: ask, pay, say so, an administrator confirms; renewals add time
   const inv = (await call('GET', '/api/billing/invoices', { token: u.token })).body.invoices[0];
   assert.equal((await call('GET', `/api/billing/invoices/${inv.id}`, { token: u.token })).body.invoice.method, 'upi');
 
+  // Simulate a crash after issuing the invoice but before recording confirmation.
+  await models.PaymentRequest.updateOne({ _id: id }, { status: 'processing' });
+  await (await import('../src/billing/service.js')).recoverUpiPayments();
+  assert.equal((await models.PaymentRequest.findById(id)).status, 'confirmed');
+  assert.equal(await models.Subscription.countDocuments({ razorpaySubscriptionId: 'upi_' + id }), 1);
+  assert.equal((await call('GET', '/api/billing/invoices', { token: u.token })).body.invoices.length, 1);
   // it is a plan paid for, with no renewal: nothing to cancel, and Razorpay is never asked
   const state = (await call('GET', '/api/billing', { token: u.token })).body;
   assert.equal(state.subscription.manual, true);
@@ -445,4 +453,43 @@ test('pay by UPI: ask, pay, say so, an administrator confirms; renewals add time
   await Subscription.updateMany({ userId: u.id }, { $set: { currentEnd: new Date(Date.now() - 1000) } });
   await runBillingExpiry();
   assert.notEqual(String((await User.findById(u.id).lean()).planKey), key);
+});
+
+test('release 4: late charge cannot replace a newer paid plan', T, async () => {
+  const u = await newUser();
+  const old = await makePlan('past'), current = await makePlan('current');
+  const base = { userId: u.id, interval: 'month', amount: 10000, razorpayPlanId: 'p', paidCount: 1, currentEnd: new Date(Date.now() + 86400000) };
+  const past = await Subscription.create({ ...base, planKey: old, razorpaySubscriptionId: tag + '_past', status: 'cancelled', endedAt: new Date() });
+  const active = await Subscription.create({ ...base, planKey: current, razorpaySubscriptionId: tag + '_new', manual: true, status: 'active' });
+  await User.updateOne({ _id: u.id }, { planKey: current });
+  const response = await webhook({ event: 'subscription.charged', created_at: Math.floor(Date.now()/1000)-600,
+    payload: { subscription: { entity: { id: past.razorpaySubscriptionId, status: 'active', paid_count: 1 } }, payment: { entity: { id: 'late' } } } });
+  assert.equal(response.status, 200);
+  assert.equal((await User.findById(u.id)).planKey, current);
+  assert.equal((await Subscription.findById(active._id)).status, 'active');
+  assert.ok((await Subscription.findById(past._id)).endedAt);
+});
+
+test('release 5: unchanged paid subscription recovers missing grant and invoice once', T, async () => {
+  const u = await newUser(), key = await makePlan('recover');
+  const sub = await Subscription.create({ userId: u.id, planKey: key, interval: 'month', amount: 10000,
+    razorpaySubscriptionId: tag + '_recover', razorpayPlanId: 'p', status: 'active', paidCount: 1,
+    currentEnd: new Date(recoverEnd * 1000) });
+  await syncSubscriptions();
+  await syncSubscriptions();
+  assert.equal((await User.findById(u.id)).planKey, key);
+  assert.equal(await Invoice.countDocuments({ userId: u.id }), 1);
+  assert.equal((await Subscription.findById(sub._id)).settledCount, 1);
+});
+
+test('release 4: older provider events cannot regress the current paid cycle', T, async () => {
+  const u = await newUser(), key = await makePlan('ordered');
+  const id = tag + '_ordered';
+  await Subscription.create({ userId: u.id, planKey: key, interval: 'month', amount: 10000,
+    razorpaySubscriptionId: id, razorpayPlanId: 'p' });
+  const event = (event, status, created_at) => webhook({ event, created_at,
+    payload: { subscription: { entity: { id, status, paid_count: 2, current_end: recoverEnd } } } });
+  assert.equal((await event('subscription.charged', 'active', 200)).status, 200);
+  assert.equal((await event('subscription.halted', 'halted', 100)).body.result, 'stale');
+  assert.equal((await Subscription.findOne({ razorpaySubscriptionId: id })).status, 'active');
 });

@@ -1,5 +1,5 @@
 // The longer explanations on each channel page: why the channel matters, the process, and what Reachroute does at each step.
-// WhatsApp and email describe what works today. Instagram and Facebook describe what is PLANNED and say so. Keep that true.
+// WhatsApp describe what works today. Instagram and Facebook describe what is PLANNED and say so. Keep that true.
 
 export const CHANNEL_EXTRA = {
   whatsapp: {
@@ -23,7 +23,7 @@ export const CHANNEL_EXTRA = {
       {
         title: 'Connect your number',
         need: 'The messages must come from a number your customers recognise, which you control.',
-        we: 'Scan a QR code from WhatsApp on your phone, the same way you link WhatsApp Web. Messages go out from your own number, and you can disconnect at any time.',
+        we: 'Enter a linking code in WhatsApp on your phone or scan a QR code from another screen. Messages go out from your own number, and you can disconnect at any time.',
       },
       {
         title: 'Write the message once',
@@ -125,7 +125,7 @@ export const CHANNEL_EXTRA = {
     processIntro: 'This channel is not built yet. This is the process we are aiming for, and it may change as we learn what Meta allows.',
     process: [
       { title: 'Connect your business account', need: 'Business accounts connect through Meta’s official login.', we: 'You would connect through Meta’s own sign-in. Reachroute would never ask for your Instagram password.' },
-      { title: 'Choose who to message', need: 'Only people who have already messaged you, within the window Meta allows.', we: 'You would pick from people who recently contacted your account, using the same list tools you use for WhatsApp and email.' },
+      { title: 'Choose who to message', need: 'Only people who have already messaged you, within the window Meta allows.', we: 'You would pick from people who recently contacted your account, using the same list tools you use for WhatsApp.' },
       { title: 'Write it once', need: 'The same message, with a personal touch.', we: 'Use the templates and name personalisation you already have.' },
       { title: 'Send inside the rules', need: 'Respect Meta’s time limits and rate limits.', we: 'Messages would go out at a safe pace, and anything outside what Meta allows would be blocked before it can put your account at risk.' },
       { title: 'See what happened', need: 'Know who got it and who answered.', we: 'Results would appear in the same report as your other campaigns.' },
@@ -147,7 +147,7 @@ export const CHANNEL_EXTRA = {
     processIntro: 'This channel is not built yet. This is the process we are aiming for, and it may change as we learn what Meta allows.',
     process: [
       { title: 'Connect your Page', need: 'A Facebook Page you manage.', we: 'You would connect through Meta’s own sign-in. Reachroute would never ask for your Facebook password.' },
-      { title: 'Choose who to message', need: 'Only people who have already messaged your Page, within what Meta allows.', we: 'Pick from people who contacted your Page, using the same list tools you use for WhatsApp and email.' },
+      { title: 'Choose who to message', need: 'Only people who have already messaged your Page, within what Meta allows.', we: 'Pick from people who contacted your Page, using the same list tools you use for WhatsApp.' },
       { title: 'Write it once', need: 'A message that suits each person.', we: 'Use the templates and name personalisation you already have.' },
       { title: 'Send inside the rules', need: 'Respect Meta’s time limits and rate limits.', we: 'Messages would go out at a safe pace and anything outside the rules would be blocked before it can put your Page at risk.' },
       { title: 'See what happened', need: 'Know who got it and who answered.', we: 'Results would appear in the same report as your other campaigns.' },

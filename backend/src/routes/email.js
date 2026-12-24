@@ -152,6 +152,13 @@ export function emailRouter({ createCampaign, smtpTest, settingsWrite, senderOtp
   });
 
   // ------------------------------------------------------------------ campaigns
+  // Keep history, exports and cancellation available during the service pause.
+  router.use('/campaigns', (req, res, next) => {
+    if (config.bulkEmailEnabled || ['GET', 'HEAD'].includes(req.method)
+      || (req.method === 'POST' && /^\/[^/]+\/(pause|cancel)\/?$/i.test(req.path))) return next();
+    return res.status(403).json({ error: 'Bulk email is paused. You can still view your campaign history.' });
+  });
+
   // Preview: the campaign as written, sent to the account's own address. Declared before the campaigns router.
   router.post('/campaigns/test', ...use(testSend), async (req, res) => {
     res.json({ ok: true, ...(await sendTestEmail(req.userId, req.body || {})) });

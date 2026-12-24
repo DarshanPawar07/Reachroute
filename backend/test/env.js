@@ -9,3 +9,6 @@ process.env.REQUIRE_EMAIL_VERIFICATION = 'false'; // your real .env may switch i
 process.env.DEFAULT_PLAN_KEY = ''; // new test accounts use the platform defaults; the plan tests set it themselves
 process.env.RAZORPAY_KEY_ID = '';
 process.env.RAZORPAY_KEY_SECRET = '';
+
+// Exercise the dormant email features in the isolated legacy suites.
+process.env.BULK_EMAIL_ENABLED = 'true';

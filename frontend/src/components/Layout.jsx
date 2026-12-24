@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { API_BASE } from '../api.js';
@@ -13,7 +13,7 @@ const groups = [
     title: 'Send',
     items: [
       { to: '/whatsapp', label: 'WhatsApp', icon: 'whatsapp', dot: 'bg-wa' },
-      { to: '/email', label: 'Email', icon: 'mail', dot: 'bg-[#7d93f5]' },
+      { to: '/email', label: 'Email history', icon: 'mail', dot: 'bg-[#7d93f5]' },
       { to: '/instagram', label: 'Instagram', icon: 'instagram', soon: true },
       { to: '/facebook', label: 'Facebook', icon: 'messenger', soon: true },
     ],
@@ -132,6 +132,13 @@ function TermsBanner() {
 
 export default function Layout() {
   const { session, logout } = useAuth();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const toggle = useRef(null);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    setMenuOpen(false);
+    window.scrollTo(0, 0);
+  }, [pathname]);
   const [unread, setUnread] = useState(0);
   const [isAdmin, setIsAdmin] = useState(false);
 
@@ -160,30 +167,44 @@ export default function Layout() {
   const shown = isAdmin ? [...groups, { items: [{ to: '/admin', label: 'Admin', icon: 'shield' }] }] : groups;
 
   return (
-    <div className="min-h-screen md:flex">
-      <aside className="bg-stone-900 text-stone-300 md:sticky md:top-0 md:flex md:h-screen md:w-64 md:shrink-0 md:flex-col">
-        <div className="px-5 py-5">
-          <NavLink to="/dashboard" aria-label="Reachroute dashboard">
+    <div className="min-h-screen lg:flex">
+      <aside className="bg-stone-900 text-stone-300 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-64 lg:shrink-0 lg:flex-col"
+        onKeyDown={e => {
+          if (menuOpen && e.key === 'Escape') {
+            setMenuOpen(false);
+            toggle.current?.focus();
+          }
+        }}>
+        <div className="flex items-center justify-between gap-2 px-4 py-3 lg:px-5 lg:py-5">
+          <NavLink to="/dashboard" aria-label="Reachroute dashboard" onClick={() => setMenuOpen(false)}>
             <Logo light />
           </NavLink>
+          <button type="button" ref={toggle} aria-controls="app-menu" aria-expanded={menuOpen}
+            className="flex min-h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-sm font-semibold text-white lg:hidden"
+            onClick={() => setMenuOpen(v => !v)}>
+            <Icon name={menuOpen ? 'close' : 'menu'} className="h-5 w-5" />
+            {menuOpen ? 'Close' : 'Menu'}
+          </button>
         </div>
-        <nav className="nav-scroll flex gap-1 overflow-x-auto px-3 pb-3 md:flex-1 md:flex-col md:gap-0 md:overflow-y-auto md:pb-4" aria-label="Main">
+        <div id="app-menu" className={(menuOpen ? 'flex' : 'hidden') + ' min-h-0 flex-col lg:flex lg:flex-1'}>
+        <nav className="nav-scroll flex flex-1 flex-col gap-3 px-3 pb-3 lg:gap-0 lg:overflow-y-auto lg:pb-4" aria-label="Main">
           {shown.map((group, gi) => (
-            <div key={gi} className="flex gap-1 md:mb-5 md:flex-col">
-              {group.title && <div className="hidden px-3 pb-1.5 text-[0.8rem] font-medium text-stone-500 md:block">{group.title}</div>}
+            <div key={gi} className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:mb-5 lg:flex lg:flex-col">
+              {group.title && <div className="col-span-full px-2 pb-1 text-xs font-medium text-stone-300 lg:px-3">{group.title}</div>}
               {group.items.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
                   end={item.end}
+                  onClick={() => setMenuOpen(false)}
                   className={({ isActive }) =>
-                    `flex items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-medium transition ${isActive ? 'bg-white/10 text-white' : 'text-stone-300 hover:bg-white/5 hover:text-white'}`
+                    `flex min-h-11 min-w-0 items-center gap-2 rounded-xl px-2 py-2.5 text-sm lg:gap-3 lg:px-3 font-medium transition ${isActive ? 'bg-white/10 text-white' : 'text-stone-300 hover:bg-white/5 hover:text-white'}`
                   }
                 >
                   <Icon name={item.icon} className="h-[1.15rem] w-[1.15rem] shrink-0" />
                   <span className="flex-1">{item.label}</span>
-                  {item.dot && <span className={`hidden h-2 w-2 rounded-full md:block ${item.dot}`} />}
-                  {item.soon && <span className="hidden rounded-full border border-white/15 px-2 py-0.5 text-[0.7rem] font-medium text-stone-400 md:block">Soon</span>}
+                  {item.dot && <span className={`hidden h-2 w-2 rounded-full lg:block ${item.dot}`} />}
+                  {item.soon && <span className="hidden rounded-full border border-white/15 px-2 py-0.5 text-[0.7rem] font-medium text-stone-400 lg:block">Soon</span>}
                   {item.badge && unread > 0 && (
                     <span className="rounded-full bg-red-500 px-2 py-0.5 text-xs font-semibold text-white" aria-label={`${unread} unread alerts`}>
                       {unread > 99 ? '99+' : unread}
@@ -203,8 +224,9 @@ export default function Layout() {
             Log out
           </button>
         </div>
+        </div>
       </aside>
-      <main className="min-w-0 flex-1 px-4 py-6 sm:px-8 md:py-10">
+      <main className="min-w-0 flex-1 px-3 py-5 min-[375px]:px-4 sm:px-8 lg:py-10">
         <div className="mx-auto max-w-4xl">
           <VerifyBanner />
           <TermsBanner />

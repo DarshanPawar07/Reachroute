@@ -1,5 +1,7 @@
+import { sendVerified } from './outbound.js';
 import { EventEmitter } from 'node:events';
-import makeWASocket, { DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, proto } from '@whiskeysockets/baileys';
+import { socketProvider } from './socketProvider.js';
+import { Browsers, DisconnectReason, makeCacheableSignalKeyStore, proto } from '@whiskeysockets/baileys';
 import QRCode from 'qrcode';
 import { config } from '../config.js';
 import { OptOut, SessionLease, WaSentCopy } from '../models.js';
@@ -27,6 +29,37 @@ export const sessionEvents = new EventEmitter();
  * holds a given WhatsApp login (two at once makes WhatsApp kick both off).
  */
 const sessions = new Map();
+const failures = new Map();
+const releasing = new Map();
+
+// Keep only a short-lived user-facing reason, never the socket or its auth state.
+const cooldownMs = 300_000;
+async function retire(userId, entry, detail, replaced = false) {
+  if (sessions.get(userId) !== entry || entry.stopped) return;
+  entry.stopped = true;
+  entry.status = 'closed';
+  entry.detail = detail;
+  sessions.delete(userId);
+  const failure = { detail };
+  failures.set(userId, failure);
+  setTimeout(() => {
+    if (failures.get(userId) === failure) failures.delete(userId);
+  }, cooldownMs).unref();
+  // Serialize retries with the owner-scoped delete. On DB failure the lease
+  // will expire naturally since it is no longer renewed.
+  const filter = { _id: userId, owner: config.instanceId };
+  // Atomically replace ownership with a non-renewable cooldown. The shared
+  // record survives restarts and contains no phone number or QR data.
+  const release = (replaced
+    ? SessionLease.updateOne(filter, { $set: {
+        owner: 'cooldown', status: 'closed', expiresAt: new Date(Date.now() + cooldownMs),
+        command: null, qr: null, phone: null,
+      } })
+    : SessionLease.deleteOne(filter))
+    .catch(err => log.warn({ err, userId }, 'lease release failed'));
+  releasing.set(userId, release);
+  try { await release; } finally { releasing.delete(userId); }
+}
 
 // Copies of the messages we sent recently. WhatsApp sometimes asks the sender to send a message again (the other phone could not
 // decrypt it the first time); without a copy to hand back, the other side is left with "Waiting for this message. This may take a while".
@@ -89,10 +122,15 @@ const leaseUntil = () => new Date(Date.now() + config.waLeaseMs);
 // ------------------------------------------------------------------ leases
 
 /** true if this instance now owns (or already owned) the user's session lease. */
-async function acquireLease(userId) {
+async function acquireLease(userId, automatic = false) {
   try {
     const doc = await SessionLease.findOneAndUpdate(
-      { _id: userId, $or: [{ owner: config.instanceId }, { expiresAt: { $lte: new Date() } }] },
+      { _id: userId, $or: [
+        { owner: config.instanceId, status: { $ne: 'closed' } },
+        { expiresAt: { $lte: new Date() } },
+        // Only a deliberate user action can end the cooldown early.
+        ...(!automatic ? [{ owner: 'cooldown', status: 'closed' }] : []),
+      ] },
       { $set: { owner: config.instanceId, expiresAt: leaseUntil(), status: 'connecting', qr: null, command: null } },
       { upsert: true, returnDocument: 'after' }
     );
@@ -105,9 +143,15 @@ async function acquireLease(userId) {
 
 // ------------------------------------------------------------------ incoming messages (opt-outs and replies)
 
-export async function handleIncoming(userId, messages) {
+export async function handleIncoming(userId, messages, mapping) {
   for (const m of messages) {
-    const msg = extractIncoming(m); // null for our own messages, groups, reactions and the like
+    let input = m;
+    if (mapping && !m?.key?.fromMe && m?.key?.remoteJid?.endsWith('@lid') &&
+        !m.key.remoteJidAlt?.endsWith('@s.whatsapp.net')) {
+      const phoneJid = await mapping.getPNForLID(m.key.remoteJid).catch(() => null);
+      if (phoneJid) input = { ...m, key: { ...m.key, remoteJidAlt: phoneJid } };
+    }
+    const msg = extractIncoming(input); // null for our own messages, groups, reactions and the like
     if (!msg) continue;
     const optOut = msg.kind === 'text' && OPT_OUT_RE.test(msg.text);
     if (optOut) {
@@ -128,7 +172,35 @@ export async function handleIncoming(userId, messages) {
 
 // ------------------------------------------------------------------ connection lifecycle
 
-async function endSession(userId, { wipe, reason, byUser = false }) {
+// Publish the barrier before logout can emit another connection event.
+const closing = new Map();
+function endSession(userId, options) {
+  if (!closing.has(userId)) {
+    const task = Promise.resolve().then(() => finishLogout(userId, options))
+      .finally(() => closing.delete(userId));
+    closing.set(userId, task);
+  }
+  return closing.get(userId);
+}
+
+async function finishLogout(userId, { wipe, reason, byUser = false }) {
+  // Block new starts immediately, including when a prior start is awaiting Mongo.
+  if (byUser && starting.has(userId)) await starting.get(userId).catch(() => {});
+  if (releasing.has(userId)) await releasing.get(userId);
+  failures.delete(userId);
+  // Reserve even a dormant account during the wipe so a different server
+  // cannot adopt its saved credentials halfway through deletion.
+  if (!sessions.has(userId) && !await acquireLease(userId)) {
+    const active = { _id: userId, status: { $ne: 'closed' }, expiresAt: { $gt: new Date() } };
+    const remote = await SessionLease.findOneAndUpdate(active, { $set: { command: 'logout' } });
+    if (!remote) throw bad('Connection changed. Please retry disconnecting.', 409);
+    const until = Date.now() + 15000;
+    while (await SessionLease.exists({ _id: userId, owner: remote.owner, command: 'logout' })) {
+      if (Date.now() >= until) throw bad('Disconnect still pending. Check the connection before retrying.', 503);
+      await sleep(250);
+    }
+    return;
+  }
   const entry = sessions.get(userId);
   if (entry) {
     entry.stopped = true;
@@ -138,10 +210,14 @@ async function endSession(userId, { wipe, reason, byUser = false }) {
     } catch {
       // the socket may already be closed
     }
-    sessions.delete(userId);
+    await entry.flush?.();
   }
-  if (wipe) await clearAuthState(userId);
-  await SessionLease.deleteOne({ _id: userId, owner: config.instanceId }).catch(() => {});
+  try {
+    if (wipe) await clearAuthState(userId);
+  } finally {
+    sessions.delete(userId);
+    await SessionLease.deleteOne({ _id: userId, owner: config.instanceId });
+  }
   sessionEvents.emit('ended', { userId, reason, byUser });
 }
 
@@ -180,7 +256,7 @@ async function onConnectionUpdate(userId, entry, sock, update) {
   }
   if (code === DisconnectReason.connectionReplaced) {
     // Another client opened the same login. Fighting for it would get the account flagged: stand down.
-    entry.status = 'closed';
+    await retire(userId, entry, 'This WhatsApp account was opened somewhere else.', true);
     sessionEvents.emit('ended', { userId, reason: 'This WhatsApp account was opened somewhere else.' });
     return;
   }
@@ -188,9 +264,7 @@ async function onConnectionUpdate(userId, entry, sock, update) {
   if (code === DisconnectReason.forbidden) {
     // WhatsApp refuses this number (restricted or banned). Reconnecting again and again only makes it worse: stop, keep the
     // saved login (it may work again later) and let the restriction handler pause the campaigns and tell the owner.
-    entry.status = 'closed';
-    entry.detail = 'WhatsApp refused this number. It may be restricted or banned for a while.';
-    await SessionLease.deleteOne({ _id: userId, owner: config.instanceId }).catch(() => {});
+    await retire(userId, entry, 'WhatsApp refused this number. It may be restricted or banned for a while.');
     restrictionEvents.emit('detected', { userId, phone: entry.phone, source: 'connection', code, reason: why || '' });
     return;
   }
@@ -198,8 +272,7 @@ async function onConnectionUpdate(userId, entry, sock, update) {
   entry.status = 'connecting';
   entry.retries += 1;
   if (entry.retries > 8) {
-    entry.status = 'closed';
-    entry.detail = `Gave up after repeated failures (last code ${code ?? 'none'}${why ? `: ${why}` : ''}).`;
+    await retire(userId, entry, 'WhatsApp could not reconnect. Link your account again.');
     sessionEvents.emit('ended', { userId, reason: 'WhatsApp connection was lost. Reconnect and resume.' });
     return;
   }
@@ -232,13 +305,15 @@ async function connect(userId, entry) {
   try {
     const { state, saveCreds, flush } = await useMongoAuthState(userId);
     entry.flush = flush;
-    const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
-    const sock = makeWASocket({
+    const { version } = await socketProvider.version().catch(() => ({ version: undefined }));
+    if (entry.stopped || sessions.get(userId) !== entry || shuttingDown) return;
+    const sock = socketProvider.create({
       version,
       // The cached key store keeps the encryption keys of this connection in memory and writes every change through, so a message being
       // read while another is being sent never sees half-saved keys. Baileys recommends it for any real use.
       auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, baileysLog) },
       logger: baileysLog,
+      browser: Browsers.macOS('Chrome'),
       printQRInTerminal: false,
       markOnlineOnConnect: false,
       syncFullHistory: false,
@@ -248,7 +323,7 @@ async function connect(userId, entry) {
     entry.sock = sock;
     sock.ev.on('creds.update', saveCreds);
     sock.ev.on('messages.upsert', ({ messages, type }) => {
-      if (type === 'notify') handleIncoming(userId, messages).catch(() => {});
+      if (type === 'notify') handleIncoming(userId, messages, sock.signalRepository?.lidMapping).catch(() => {});
     });
     // The contact's phone confirming it received (and later read) a message we sent.
     sock.ev.on('messages.update', (updates) => {
@@ -260,8 +335,7 @@ async function connect(userId, entry) {
   } catch (err) {
     log.error({ err, userId }, 'could not start WhatsApp socket');
     entry.sock = null;
-    entry.status = 'closed';
-    entry.detail = `Could not start WhatsApp: ${err.message}`;
+    await retire(userId, entry, 'Could not start WhatsApp. Please try again shortly.');
   }
 }
 
@@ -270,19 +344,42 @@ async function connect(userId, entry) {
 /**
  * Start a session if nobody owns it. Returns the entry if this instance owns it, or null if another instance does.
  */
-export async function startSession(userId) {
+const starting = new Map();
+let acquiring = 0;
+
+function atCapacity() {
+  return acquiring + sessions.size >= config.waMaxSessions;
+}
+
+export async function startSession(userId, { automatic = false } = {}) {
+  const key = String(userId);
+  if (closing.has(key)) {
+    if (automatic) return null;
+    await closing.get(key);
+  }
+  if (!starting.has(key)) starting.set(key, openSession(key, automatic).finally(() => starting.delete(key)));
+  return starting.get(key);
+}
+
+async function openSession(userId, automatic) {
   userId = String(userId);
+  if (releasing.has(userId)) await releasing.get(userId);
   const existing = sessions.get(userId);
-  if (existing && existing.status !== 'closed') return existing;
-  if (!existing && sessions.size >= config.waMaxSessions) {
+  if (existing) return existing;
+  if (atCapacity()) {
     throw bad('This server is at its WhatsApp session capacity. Try again later.', 503);
   }
-  if (!(await acquireLease(userId))) return null;
+  // Count this user before yielding to another start. The transition to a
+  // connecting entry below is synchronous, so the slot cannot be taken twice.
+  acquiring++;
+  try {
+    if (!(await acquireLease(userId, automatic))) return null;
+  } finally {
+    acquiring--;
+  }
 
-  const entry = existing || { sock: null, status: 'connecting', qr: null, retries: 0, stopped: false, phone: null, flush: null, detail: null };
-  entry.stopped = false;
-  entry.status = 'connecting';
-  entry.retries = 0;
+  failures.delete(userId);
+  const entry = { sock: null, status: 'connecting', qr: null, retries: 0, stopped: false, phone: null, flush: null, detail: null };
   sessions.set(userId, entry);
   await connect(userId, entry);
   return entry;
@@ -300,20 +397,23 @@ export async function getStatus(userId) {
   } else {
     // Another instance may own it: its status is mirrored into the lease every few seconds.
     const lease = await SessionLease.findOne({ _id: userId, expiresAt: { $gt: new Date() } }).lean();
-    if (lease) ({ status, qr } = lease);
+    if (lease) {
+      ({ status, qr } = lease);
+      if (lease.owner === 'cooldown' && status === 'closed') detail = 'This WhatsApp account was opened somewhere else.';
+    }
+    else if (failures.has(userId)) {
+      status = 'closed';
+      detail = failures.get(userId).detail;
+    }
   }
   return { status, detail, qr: qr ? await QRCode.toDataURL(qr, { margin: 1, width: 280 }) : null };
 }
 
 /** Log out and forget the login. If another instance owns the session, ask it to do so. */
 export async function disconnect(userId) {
-  userId = String(userId);
-  if (sessions.has(userId)) return endSession(userId, { wipe: true, reason: 'You disconnected WhatsApp.', byUser: true });
-  const lease = await SessionLease.findOneAndUpdate({ _id: userId, expiresAt: { $gt: new Date() } }, { $set: { command: 'logout' } });
-  if (!lease) {
-    await clearAuthState(userId);
-    sessionEvents.emit('ended', { userId, reason: 'You disconnected WhatsApp.', byUser: true });
-  }
+  const key = String(userId);
+  if (closing.has(key)) return closing.get(key);
+  return endSession(key, { wipe: true, reason: 'You disconnected WhatsApp.', byUser: true });
 }
 
 export const sessionState = (userId) => sessions.get(String(userId))?.status || null;
@@ -340,21 +440,12 @@ export async function sendMessage(userId, phone, text, media = null) {
   if (!entry || entry.status !== 'connected' || !entry.sock) throw new SessionNotConnectedError();
   const { sock } = entry;
 
-  const [result] = (await sock.onWhatsApp(`${phone}@s.whatsapp.net`)) || [];
-  if (!result?.exists) throw new NotOnWhatsAppError(phone);
-  const jid = result.jid;
-
-  await sock.presenceSubscribe(jid);
-  await sock.sendPresenceUpdate('composing', jid);
-  await sleep(rand(1500, 4000));
-  let last = null;
-  for (const content of buildContents(text, media)) {
-    last = await sock.sendMessage(jid, content);
-    rememberSent(userId, last);
-  }
-  await sock.sendPresenceUpdate('paused', jid).catch(() => {});
-  // The id lets us match WhatsApp's delivery receipts to the person in the campaign.
-  return { id: last?.key?.id || null };
+  return sendVerified(sock, phone, buildContents(text, media), {
+    log: log.child({ userId }),
+    wait: () => sleep(rand(1500, 4000)),
+    remember: sent => rememberSent(userId, sent),
+    notRegistered: () => new NotOnWhatsAppError(phone),
+  });
 }
 
 /** Send one text message. */
@@ -371,6 +462,7 @@ async function leaseTick() {
         { $set: { expiresAt: leaseUntil(), status: entry.status, qr: entry.qr, phone: entry.phone || null } },
         { returnDocument: 'after' }
       );
+      if (sessions.get(userId) !== entry || entry.stopped) continue;
       if (!lease) {
         // We lost ownership (long pause, network partition): stop touching this login.
         entry.stopped = true;
@@ -384,7 +476,7 @@ async function leaseTick() {
         sessionEvents.emit('ended', { userId, reason: 'WhatsApp session moved to another server.', pause: false });
         continue;
       }
-      if (lease.command === 'logout') await endSession(userId, { wipe: true, reason: 'You disconnected WhatsApp.', byUser: true });
+      if (lease.command === 'logout' && !closing.has(userId)) await endSession(userId, { wipe: true, reason: 'You disconnected WhatsApp.', byUser: true });
     } catch (err) {
       log.error({ err, userId }, 'lease renewal failed');
     }
@@ -393,16 +485,16 @@ async function leaseTick() {
 
 /** Every 30s: pick up saved logins nobody owns (after a restart, or when another instance died). */
 async function adoptTick() {
-  if (shuttingDown || sessions.size >= config.waMaxSessions) return;
+  if (shuttingDown || atCapacity()) return;
   const saved = (await usersWithSavedLogin()).map(String);
   if (!saved.length) return;
   const live = new Set((await SessionLease.find({ expiresAt: { $gt: new Date() } }).select('_id').lean()).map((l) => String(l._id)));
   const restricted = new Set((await restrictedUserIds()).map(String)); // a refused number is not reconnected on its own
   for (const userId of saved) {
-    if (sessions.has(userId) || live.has(userId) || restricted.has(userId)) continue;
-    if (sessions.size >= config.waMaxSessions) break;
+    if (failures.has(userId) || sessions.has(userId) || live.has(userId) || restricted.has(userId)) continue;
+    if (atCapacity()) break;
     try {
-      await startSession(userId);
+      await startSession(userId, { automatic: true });
     } catch (err) {
       log.error({ err, userId }, 'could not adopt session');
     }

@@ -4,7 +4,7 @@ import { buildApp } from './app.js';
 import { startAttachmentPurge } from './attachments/store.js';
 import { config } from './config.js';
 import { closeAllSenders } from './email/mailer.js';
-import { emailEngine, whatsappEngine } from './engine/channels.js';
+import { pauseEmailCampaigns, emailEngine, whatsappEngine } from './engine/channels.js';
 import { engineEvents } from './engine/sendEngine.js';
 import { startAuditPurge } from './audit/audit.js';
 import { startBillingJob } from './billing/service.js';
@@ -32,12 +32,8 @@ async function connectDatabase() {
   mongoose.connection.on('reconnected', () => logger.info('MongoDB reconnected'));
   await mongoose.connect(config.mongoUri, { serverSelectionTimeoutMS: 10_000, maxPoolSize: 30 });
 
-  // Build indexes now. A failure (for example duplicates already in old data) is logged but must not stop the server.
-  await Promise.all(
-    Object.values(mongoose.models).map((m) =>
-      m.init().catch((err) => logger.error({ err: err.message, model: m.modelName }, 'could not build indexes'))
-    )
-  );
+  // Fail before accepting traffic or starting workers if required indexes are unavailable.
+  await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
 }
 
 async function main() {
@@ -45,6 +41,7 @@ async function main() {
   await initRateLimitStore();
   const made = await ensureDefaultPlans();
   if (made.length) logger.info({ plans: made }, 'created the starting plans');
+  if (!config.bulkEmailEnabled) await pauseEmailCampaigns();
   const app = buildApp(createLimiters(), { isDraining: () => draining });
 
   // When someone's WhatsApp login ends, pause their running campaigns so nothing sits half-sent, and tell them.
@@ -91,8 +88,10 @@ async function main() {
     })
   );
 
-  whatsappEngine.start();
-  emailEngine.start();
+  if (config.dispatchEnabled) {
+    whatsappEngine.start();
+    if (config.bulkEmailEnabled) emailEngine.start();
+  } else logger.warn('Campaign dispatch disabled');
   wa.startLoops();
   healthMonitor = startHealthMonitor({ engine: whatsappEngine, ownedUserIds: wa.ownedUserIds });
 
@@ -123,10 +122,12 @@ async function shutdown(reason, exitCode = 0) {
   draining = true;
   logger.info({ reason }, 'shutting down');
 
+  const drainMs = config.sendTimeoutMs + 15_000;
+  const workers = Promise.all([whatsappEngine.stop(drainMs), emailEngine.stop(drainMs)]);
   const force = setTimeout(() => {
     logger.error('shutdown took too long, exiting');
     process.exit(1);
-  }, 35_000);
+  }, drainMs + 20_000);
   force.unref();
 
   try {
@@ -142,7 +143,7 @@ async function shutdown(reason, exitCode = 0) {
     attachmentPurge?.stop();
     replyPoller?.stop();
     stopBilling?.();
-    await Promise.all([whatsappEngine.stop(20_000), emailEngine.stop(20_000)]);
+    await workers;
     await wa.shutdown();
     closeAllSenders();
     await closeRateLimitStore();

@@ -1,7 +1,7 @@
 // The picture on the home page: one contact list, and the routes it can take. Solid lines are built; dotted ones are planned.
 const STOPS = [
   { key: 'whatsapp', label: 'WhatsApp', sub: 'Available now', color: '#1fa463', live: true },
-  { key: 'email', label: 'Email', sub: 'Available now', color: '#3b5bdb', live: true },
+  { key: 'email', label: 'Email', sub: 'Paused', color: '#3b5bdb', live: false },
   { key: 'instagram', label: 'Instagram', sub: 'Planned', color: '#c2417f', live: false },
   { key: 'facebook', label: 'Facebook Messenger', sub: 'Planned', color: '#1c8fd6', live: false },
 ];
@@ -28,7 +28,7 @@ function Station({ x, y, stop }) {
 export default function RouteMap() {
   const ys = [44, 114, 186, 256];
   return (
-    <figure className="m-0" aria-label="Your contact list can be sent to WhatsApp and email today. Instagram and Facebook Messenger are planned.">
+    <figure className="m-0" aria-label="Your contact list can be sent to WhatsApp today. Bulk email is paused. Instagram and Facebook Messenger are planned.">
       {/* wide screens: the list on the left, four routes fanning out */}
       <svg viewBox="0 0 560 300" role="img" aria-hidden="true" className="hidden w-full sm:block">
         <rect x="8" y="112" width="118" height="76" rx="16" fill="#12242d" />

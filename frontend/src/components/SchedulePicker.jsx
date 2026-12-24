@@ -27,7 +27,7 @@ export default function SchedulePicker({ value, onChange, allowStart = true }) {
             </label>
           </div>
           {value.later && (
-            <Field label="Start at" hint="Your computer's time. Up to 30 days ahead.">
+            <Field label="Start at" hint="Your device's local time. Up to 30 days ahead.">
               <Input type="datetime-local" value={value.startAt} onChange={(e) => set({ startAt: e.target.value })} />
             </Field>
           )}
@@ -54,7 +54,7 @@ export default function SchedulePicker({ value, onChange, allowStart = true }) {
             </div>
             <div>
               <span className="mb-1 block text-sm font-medium text-stone-800">On these days</span>
-              <div className="flex flex-wrap gap-3 text-sm">
+              <div className="grid grid-cols-3 gap-1 text-sm sm:flex sm:flex-wrap sm:gap-3">
                 {DAY_NAMES.map((name, d) => (
                   <label key={d} className="flex items-center gap-1.5">
                     <input type="checkbox" checked={value.days.includes(d)} onChange={() => toggleDay(d)} />

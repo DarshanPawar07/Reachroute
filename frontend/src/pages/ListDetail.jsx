@@ -1,3 +1,4 @@
+import ContactImport from '../components/ContactImport.jsx';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.js';
@@ -65,15 +66,18 @@ export default function ListDetail() {
     }
   };
 
-  const addContacts = (e) => {
-    const file = e.target.files[0];
-    e.target.value = '';
+  const [importFile, setImportFile] = useState(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const addContacts = () => {
+    const file = importFile;
     if (!file) return;
     run(async () => {
       const fd = new FormData();
       if (fileGroup.trim()) fd.append('group', fileGroup);
       fd.append('file', file);
       const res = await api(`/api/lists/${id}/contacts`, { method: 'POST', form: fd });
+      setImportFile(null);
+      setImportOpen(false);
       setNotice(
         `${res.added} contact(s) added.` +
           (res.alreadyInList ? ` ${res.alreadyInList} were already in the list.` : '') +
@@ -121,7 +125,7 @@ export default function ListDetail() {
   };
 
   const reset = async () => {
-    if (!await askConfirm('Forget who was messaged? Everyone in this list will count as "not messaged yet" again.')) return;
+    if (!await askConfirm('Clear the messaging history? Contacts reserved for campaigns will stay reserved.')) return;
     run(async () => {
       await api(`/api/lists/${id}/reset`, { method: 'POST' });
       await load();
@@ -161,7 +165,7 @@ export default function ListDetail() {
         title={list.name}
         subtitle={`${k.label} list`}
         actions={
-          <Link to="/lists" className="text-sm underline">
+          <Link to="/lists" className="inline-flex min-h-11 min-w-11 items-center justify-center text-sm underline">
             Back
           </Link>
         }
@@ -174,16 +178,15 @@ export default function ListDetail() {
         <Card>
           <div className="grid grid-cols-2 gap-3">
             <Stat label="Contacts" value={list.total} />
-            <Stat label="Not messaged yet" value={list.fresh} />
+            <Stat label="Available for sending" value={list.fresh} />
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
-            <LinkButton to={`${k.base}/new?list=${list.id}`} variant="accent" disabled={list.total === 0}>
+            {list.kind !== 'email' && <LinkButton to={`${k.base}/new?list=${list.id}`} variant="accent" disabled={list.total === 0}>
               Start a campaign with this list
-            </LinkButton>
-            <label className="inline-flex cursor-pointer items-center rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-800 hover:bg-stone-100">
-              Add contacts from a file
-              <input type="file" accept=".csv,.xlsx,.json" className="hidden" disabled={busy} onChange={addContacts} />
-            </label>
+            </LinkButton>}
+            <Button variant="secondary" disabled={busy} onClick={() => { setImportFile(null); setImportOpen(!importOpen); }}>
+              {importOpen ? 'Close import' : 'Add contacts from a file'}
+            </Button>
             <Button variant="secondary" disabled={busy} onClick={() => setAdding(adding ? null : { name: '', value: '', groups: '' })}>
               Add one contact
             </Button>
@@ -199,7 +202,8 @@ export default function ListDetail() {
           </div>
         </Card>
 
-        <Card>
+        {importOpen && <Card className="space-y-4">
+          <ContactImport kind={list.kind} purpose="list" onFile={setImportFile} disabled={busy} />
           <label className="block text-sm">
             <span className="font-medium">Label the people in the next file (optional)</span>
             <div className="mt-1">
@@ -207,7 +211,8 @@ export default function ListDetail() {
             </div>
             <span className="mt-1 block text-xs text-stone-500">Groups let you send a campaign to just part of a list. People already in the list also get the label. Separate several with commas.</span>
           </label>
-        </Card>
+          <Button variant="accent" disabled={busy || !importFile} onClick={addContacts}>Add selected contacts</Button>
+        </Card>}
 
         {adding && (
           <Card>
@@ -270,7 +275,7 @@ export default function ListDetail() {
           )}
           {contacts.length === 0 && <p className="mt-3 text-sm text-stone-500">{filtered ? 'Nobody matches.' : 'This list is empty. Add contacts from a file.'}</p>}
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="stack-table w-full text-left text-sm">
               <thead className="text-[0.8rem] font-semibold text-stone-500">
                 <tr>
                   <th className="py-2 pr-3">Name</th>
@@ -284,16 +289,16 @@ export default function ListDetail() {
                 {contacts.map((c) =>
                   editId === c._id ? (
                     <tr key={c._id} className="bg-stone-50">
-                      <td className="py-2 pr-2">
-                        <Input maxLength={100} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+                      <td data-label="Name" className="py-2 pr-2">
+                        <Input aria-label="Contact name" maxLength={100} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
                       </td>
-                      <td className="py-2 pr-2">
-                        <Input value={draft.value} onChange={(e) => setDraft({ ...draft, value: e.target.value })} />
+                      <td data-label={k.contactLabel} className="py-2 pr-2">
+                        <Input aria-label={k.contactLabel} inputMode={list.kind === 'email' ? 'email' : 'tel'} value={draft.value} onChange={(e) => setDraft({ ...draft, value: e.target.value })} />
                       </td>
-                      <td className="py-2 pr-2">
-                        <Input placeholder="comma separated" value={draft.groups} onChange={(e) => setDraft({ ...draft, groups: e.target.value })} />
+                      <td data-label="Groups" className="py-2 pr-2">
+                        <Input aria-label="Groups" placeholder="comma separated" value={draft.groups} onChange={(e) => setDraft({ ...draft, groups: e.target.value })} />
                       </td>
-                      <td className="py-2 pr-3 text-xs text-stone-500">{draft.value.trim() && draft.value.trim() !== c.value ? 'Counts as a new person' : ''}</td>
+                      <td data-label="Last campaign" className="py-2 pr-3 text-xs text-stone-500">{draft.value.trim() && draft.value.trim() !== c.value ? 'Counts as a new person' : ''}</td>
                       <td className="whitespace-nowrap py-2 text-right text-xs">
                         <button disabled={busy} onClick={saveEdit} className="mr-3 font-medium text-emerald-800 underline disabled:opacity-50">
                           Save
@@ -305,9 +310,9 @@ export default function ListDetail() {
                     </tr>
                   ) : (
                     <tr key={c._id}>
-                      <td className="py-2 pr-3">{c.name || '-'}</td>
-                      <td className="py-2 pr-3">{c.value}</td>
-                      <td className="py-2 pr-3">
+                      <td data-label="Name" className="py-2 pr-3">{c.name || '-'}</td>
+                      <td data-label={k.contactLabel} className="py-2 pr-3">{c.value}</td>
+                      <td data-label="Groups" className="py-2 pr-3">
                         <div className="flex flex-wrap gap-1">
                           {(c.groups || []).map((g) => (
                             <span key={g} className="rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-700">
@@ -316,7 +321,7 @@ export default function ListDetail() {
                           ))}
                         </div>
                       </td>
-                      <td className="py-2 pr-3 text-xs text-stone-500">{c.lastCampaignAt ? fmtDate(c.lastCampaignAt) : 'Not yet'}</td>
+                      <td data-label="Last campaign" className="py-2 pr-3 text-xs text-stone-500">{c.reservation ? 'Reserved' : c.lastCampaignAt ? fmtDate(c.lastCampaignAt) : 'Not yet'}</td>
                       <td className="whitespace-nowrap py-2 text-right text-xs">
                         <button disabled={busy} onClick={() => startEdit(c)} className="mr-3 underline disabled:opacity-50">
                           Edit

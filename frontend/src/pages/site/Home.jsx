@@ -14,15 +14,15 @@ export default function Home() {
       <section aria-label="Introduction" className="pb-16 pt-12 sm:pb-24 sm:pt-20">
         <Container className="grid items-center gap-12 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
           <div>
-            <H1>Bulk WhatsApp and email, sent at a pace that keeps you safe</H1>
+            <H1>Bulk WhatsApp campaigns from your own number</H1>
             <Lead className="mt-6">
-              Upload your contacts, write the message once, and Reachroute sends it one person at a time from your own WhatsApp number and your own email account. Then it shows you exactly who received it.
+              Upload your contacts, write the message once, and Reachroute sends it one person at a time from your own WhatsApp number. Then it shows you exactly who received it.
             </Lead>
             <div className="mt-8 flex flex-wrap gap-3">
               <BigLink to={PATHS.register}>Start free</BigLink>
               <BigLink to={PATHS.pricing} variant="outline">See pricing</BigLink>
             </div>
-            <p className="mt-5 text-[0.95rem] text-stone-600">Free plan: 50 WhatsApp messages and 100 emails to try it. No card needed.</p>
+            <p className="mt-5 text-[0.95rem] text-stone-600">Free plan: 50 WhatsApp messages to try it. No card needed.</p>
           </div>
           <div className="rounded-3xl border border-stone-200 bg-white p-6 sm:p-8">
             <RouteMap />
@@ -32,7 +32,7 @@ export default function Home() {
 
       <Section tone="soft" id="channels" label="Channels">
         <H2>One list, every channel you use</H2>
-        <Lead className="mt-4">Start with WhatsApp and email today. Instagram and Facebook Messenger are on the way.</Lead>
+        <Lead className="mt-4">Start with WhatsApp today. Bulk email is paused. Instagram and Facebook Messenger are on the way.</Lead>
         <div className="mt-10 grid gap-5 sm:grid-cols-2">
           {CHANNEL_LIST.map((c) => (
             <Link key={c.key} to={c.path} className="group flex gap-4 rounded-2xl border border-stone-200 bg-stone-50 p-6 transition hover:border-stone-400">
@@ -43,7 +43,7 @@ export default function Home() {
                   <StatusChip status={c.status} />
                 </div>
                 <p className="mt-2 text-[0.97rem] leading-relaxed text-stone-600">{c.summary}</p>
-                <span className="mt-3 inline-block text-sm font-semibold text-emerald-700 group-hover:underline">{c.status === 'live' ? `How ${c.name} sending works` : 'What we are planning'}</span>
+                <span className="mt-3 inline-block text-sm font-semibold text-emerald-700 group-hover:underline">{c.status === 'paused' ? 'View service update' : c.status === 'live' ? `How ${c.name} sending works` : 'What we are planning'}</span>
               </div>
             </Link>
           ))}
@@ -112,7 +112,7 @@ export default function Home() {
       <Section tone="soft" id="pricing" label="Pricing">
         <div className="mb-10 max-w-2xl">
           <H2>Start free. Pay only when you outgrow it.</H2>
-          <Lead className="mt-4">The free plan includes 50 WhatsApp messages and 100 emails to try it with. Pro and Premium add monthly volume and higher daily limits. There are no per-message fees on any plan.</Lead>
+          <Lead className="mt-4">The free plan includes 50 WhatsApp messages to try it with. Pro and Premium add monthly volume and higher daily limits. There are no per-message fees on any plan.</Lead>
         </div>
         <PlanCards />
         <p className="mt-6 text-[0.95rem] text-stone-600">

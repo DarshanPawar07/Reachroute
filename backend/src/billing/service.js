@@ -1,5 +1,6 @@
+import { withLock } from '../utils/mutex.js';
 import { config } from '../config.js';
-import { BillingEvent, PaymentRequest, Plan, Subscription, User } from '../models.js';
+import { Invoice, BillingEvent, PaymentRequest, Plan, Subscription, User } from '../models.js';
 import { forgetLimits } from '../plans/limits.js';
 import { notify } from '../utils/notify.js';
 import { logger } from '../utils/logger.js';
@@ -26,15 +27,38 @@ export function applyRemote(sub, remote, { paid = false } = {}) {
   return sub;
 }
 
+// Serialize plan changes across provider callbacks, reconciliation and manual payments.
+export const withBillingLock = (userId, fn) => withLock('billing:' + userId, fn, { ttlMs: 120_000 });
+
+function relativeTo(sub, op) {
+  return [{ createdAt: { [op]: sub.createdAt } }, { createdAt: sub.createdAt, _id: { [op]: sub._id } }];
+}
+
+async function superseded(sub) {
+  return sub.endedAt || await Subscription.exists({
+    userId: sub.userId, $or: relativeTo(sub, '$gt'), endedAt: null,
+    status: { $in: ['active', 'pending', 'halted'] }, paidCount: { $gt: 0 },
+  });
+}
+
+function staleRemote(sub, remote, timestamp) {
+  return (timestamp && sub.lastProviderEventAt && timestamp < sub.lastProviderEventAt)
+    || (Number.isFinite(remote.paid_count) && remote.paid_count < sub.paidCount)
+    || (remote.current_end && sub.currentEnd && remote.current_end * 1000 < sub.currentEnd.getTime() - 999
+        && remote.paid_count <= sub.paidCount);
+}
+
 /** Put the account on the subscription's plan. Any older paid subscription of the same account is stopped (no refund). */
 export async function grantPlan(sub) {
+  if (await superseded(sub)) return false;
   if (!(await Plan.exists({ key: sub.planKey }))) {
     log.error({ planKey: sub.planKey, userId: String(sub.userId) }, 'paid for a plan that no longer exists');
     return false;
   }
-  await User.updateOne({ _id: sub.userId }, { $set: { planKey: sub.planKey } });
+  const grant = await User.updateOne({ _id: sub.userId }, { $set: { planKey: sub.planKey } });
+  if (!grant.matchedCount) return false;
   forgetLimits(sub.userId);
-  const older = await Subscription.find({ userId: sub.userId, _id: { $ne: sub._id }, endedAt: null, status: { $in: LIVE } });
+  const older = await Subscription.find({ userId: sub.userId, $or: relativeTo(sub, '$lt'), endedAt: null, status: { $in: LIVE } });
   for (const old of older) {
     try {
       if (!old.manual) await cancelSubscription(old.razorpaySubscriptionId, false);
@@ -53,11 +77,31 @@ export async function grantPlan(sub) {
  * issue the invoice and email it. Safe to run more than once for the same payment: the invoice and email happen once.
  */
 export async function settlePayment(sub, { paymentId = '', amountPaise } = {}) {
-  const granted = await grantPlan(sub);
-  if (!granted || !(sub.paidCount > 0 || sub.status === 'active')) return null;
-  const { invoice, created } = await createInvoice(sub, { paymentId: paymentId || sub.lastPaymentId, amountPaise: amountPaise || sub.amount });
+  if (sub.endedAt || sub.status !== 'active' || (sub.currentEnd && sub.currentEnd <= new Date())) return null;
+  const cycle = sub.paidCount || 1;
+  const key = sub.razorpaySubscriptionId + ':' + cycle;
+  // A replay must not overwrite an administrator's later decision.
+  const existing = await Invoice.findOne({ key }).lean();
+  if (!existing && !(await grantPlan(sub))) return null;
+  const { invoice, created } = existing ? { invoice: existing, created: false } :
+    await createInvoice(sub, { paymentId: paymentId || sub.lastPaymentId, amountPaise: amountPaise || sub.settlementAmount || sub.amount });
+  if (!invoice) throw new Error('Invoice creation did not complete');
+  await Subscription.updateOne({ _id: sub._id }, { $max: { settledCount: cycle }, $unset: { settlementAmount: 1 } });
   if (created) await emailPaymentReceived(sub.userId, { invoice, planName: invoice.planName });
   return invoice;
+}
+
+export async function confirmCheckout(id, userId, remote, paymentId) {
+  return withBillingLock(userId, async () => {
+    const sub = await Subscription.findOne({ _id: id, userId });
+    if (!sub || await superseded(sub) || staleRemote(sub, remote)) return false;
+    applyRemote(sub, remote, { paid: true });
+    if (sub.status !== 'active') return false;
+    if (!sub.paidCount) sub.paidCount = 1;
+    sub.lastPaymentId = paymentId;
+    await sub.save();
+    return Boolean(await settlePayment(sub, { paymentId }));
+  });
 }
 
 /** The subscription is over: take the account back to the default plan, unless an administrator already moved it elsewhere. */
@@ -89,8 +133,12 @@ export async function runBillingExpiry(now = new Date()) {
     const over = ENDED.includes(sub.status) || sub.cancelAtCycleEnd;
     const grace = config.billingGraceDays * DAY;
     if (over ? sub.currentEnd < now : sub.currentEnd.getTime() + grace < now.getTime()) {
-      await endSubscription(sub, over ? 'ended' : 'payment');
-      ended++;
+      await withBillingLock(sub.userId, async () => {
+        const fresh = await Subscription.findOne({ _id: sub._id, endedAt: null, currentEnd: sub.currentEnd, status: sub.status });
+        if (!fresh || await superseded(fresh)) return;
+        await endSubscription(fresh, over ? 'ended' : 'payment');
+        ended++;
+      });
     }
   }
   return ended;
@@ -108,25 +156,31 @@ export async function syncSubscriptions(now = new Date()) {
     endedAt: null,
     manual: { $ne: true }, // paid by UPI: Razorpay knows nothing about it
     $or: [
+      { status: 'active', paidCount: { $gt: 0 }, $expr: { $gt: ['$paidCount', { $ifNull: ['$settledCount', 0] }] } },
       { status: { $in: LIVE }, currentEnd: { $lt: new Date(now.getTime() + DAY) } },
       { status: 'created', createdAt: { $gte: new Date(now.getTime() - 3 * DAY) } },
     ],
   })
-    .sort({ updatedAt: 1 })
+    .sort({ lastCheckedAt: 1, _id: 1 })
     .limit(50);
   let changed = 0;
   for (const sub of subs) {
     try {
+      await Subscription.updateOne({ _id: sub._id }, { $set: { lastCheckedAt: new Date() } }, { timestamps: false });
       const remote = await fetchSubscription(sub.razorpaySubscriptionId);
-      const before = `${sub.status}|${sub.paidCount}|${sub.currentEnd?.getTime()}`;
-      const paid = Number(remote.paid_count) > 0;
-      if (sub.status === 'created' && !paid) continue; // never paid: nothing to do
-      applyRemote(sub, remote, { paid });
-      if (remote.status === 'cancelled' || remote.status === 'completed') sub.cancelAtCycleEnd = true; // the paid period is honoured; expiry ends it
-      if (`${sub.status}|${sub.paidCount}|${sub.currentEnd?.getTime()}` === before) continue;
-      await sub.save();
-      if (sub.status === 'active') await settlePayment(sub);
-      changed++;
+      await withBillingLock(sub.userId, async () => {
+        const fresh = await Subscription.findById(sub._id);
+        if (!fresh || await superseded(fresh) || staleRemote(fresh, remote)) return;
+        const paid = Number(remote.paid_count) > 0;
+        if (fresh.status === 'created' && !paid) return;
+        applyRemote(fresh, remote, { paid });
+        if (remote.status === 'cancelled' || remote.status === 'completed') fresh.cancelAtCycleEnd = true;
+        const modified = fresh.isModified();
+        if (modified) await fresh.save();
+        const incomplete = fresh.status === 'active' && fresh.paidCount > fresh.settledCount;
+        if (incomplete) await settlePayment(fresh);
+        if (modified || incomplete) changed++;
+      });
     } catch (err) {
       log.warn({ err: err.message, id: sub.razorpaySubscriptionId }, 'could not check a subscription with Razorpay');
     }
@@ -153,6 +207,7 @@ export async function sendEndingReminders(now = new Date()) {
 export function startBillingJob() {
   const run = async () => {
     try {
+      await recoverUpiPayments();
       await syncSubscriptions(); // first, so a renewal we were not told about is not mistaken for a lapse
       await sendEndingReminders();
       await runBillingExpiry();
@@ -177,23 +232,50 @@ export function startBillingJob() {
  */
 export async function confirmUpiPayment(requestId, { by = '', note = '', utr = '' } = {}) {
   const typed = String(utr || '').trim();
-  const claimed = await PaymentRequest.findOneAndUpdate(
-    { _id: requestId, status: { $in: ['pending', 'submitted'] } },
-    { $set: { status: 'confirmed', decidedAt: new Date(), decidedBy: by, decisionNote: String(note || '').slice(0, 300), ...(typed ? { utr: typed } : {}) } },
-    { returnDocument: 'after' }
-  );
-  if (!claimed) return null;
-  const now = new Date();
-  const same = await Subscription.findOne({ userId: claimed.userId, planKey: claimed.planKey, manual: true, endedAt: null, currentEnd: { $gt: now } }).sort({ currentEnd: -1 });
-  const start = same ? same.currentEnd : now;
-  const sub = await Subscription.create({
-    userId: claimed.userId, planKey: claimed.planKey, interval: claimed.interval, amount: claimed.amountPaise,
-    razorpaySubscriptionId: `upi_${claimed._id}`, razorpayPlanId: 'upi', status: 'active', paidCount: 1,
-    currentStart: start, currentEnd: addPeriod(start, claimed.interval), cancelAtCycleEnd: true, manual: true, lastPaymentId: claimed.utr || claimed.reference,
+  const request = await PaymentRequest.findById(requestId).lean();
+  if (!request) return null;
+  return withBillingLock(request.userId, async () => {
+    const claimed = await PaymentRequest.findOneAndUpdate(
+      { _id: requestId, status: { $in: ['pending', 'submitted'] } },
+      { $set: { status: 'processing', decidedAt: new Date(), decidedBy: by, decisionNote: String(note || '').slice(0, 300), ...(typed ? { utr: typed } : {}) } },
+      { returnDocument: 'after' }
+    ) || await PaymentRequest.findOne({ _id: requestId, status: 'processing' });
+    return claimed ? finishUpi(claimed) : null;
   });
+}
+
+export async function recoverUpiPayments() {
+  const pending = await PaymentRequest.find({ status: 'processing' }).sort({ updatedAt: 1 }).limit(50);
+  for (const request of pending) {
+    try {
+      await confirmUpiPayment(request._id);
+    } catch (err) {
+      log.error({ err: err.message, requestId: request._id }, 'UPI settlement requires attention');
+    }
+  }
+}
+
+async function finishUpi(claimed) {
+  const now = claimed.decidedAt || new Date();
+  const key = 'upi_' + claimed._id;
+  let sub = await Subscription.findOne({ razorpaySubscriptionId: key });
+  if (sub?.endedAt || await Subscription.exists({ userId: claimed.userId, createdAt: { $gt: now }, endedAt: null, status: 'active', razorpaySubscriptionId: { $ne: key } })) {
+    throw new Error('Review this payment before replacing a newer subscription');
+  }
+  if (!sub) {
+    const same = await Subscription.findOne({ userId: claimed.userId, planKey: claimed.planKey, manual: true, endedAt: null, currentEnd: { $gt: now } }).sort({ currentEnd: -1 });
+    const start = same ? same.currentEnd : now;
+    sub = await Subscription.create({
+      userId: claimed.userId, planKey: claimed.planKey, interval: claimed.interval, amount: claimed.amountPaise,
+      razorpaySubscriptionId: key, razorpayPlanId: 'upi', status: 'active', paidCount: 1,
+      currentStart: start, currentEnd: addPeriod(start, claimed.interval), cancelAtCycleEnd: true, manual: true, lastPaymentId: claimed.utr || claimed.reference,
+    });
+  }
   claimed.subscriptionId = sub._id;
-  await claimed.save();
   const invoice = await settlePayment(sub, { paymentId: claimed.utr || claimed.reference });
+  if (!invoice) throw new Error('Could not complete UPI settlement');
+  claimed.status = 'confirmed';
+  await claimed.save();
   return { request: claimed, subscription: sub, invoice };
 }
 
@@ -232,8 +314,17 @@ export async function handleWebhookEvent(event, eventId) {
 async function processEvent(event) {
   const remote = event?.payload?.subscription?.entity;
   if (!remote?.id) return 'ignored';
-  const sub = await Subscription.findOne({ razorpaySubscriptionId: remote.id });
-  if (!sub) return 'unknown subscription';
+  const owner = await Subscription.findOne({ razorpaySubscriptionId: remote.id }).select('userId').lean();
+  if (!owner) return 'unknown subscription';
+  return withBillingLock(owner.userId, async () => {
+    const sub = await Subscription.findById(owner._id);
+    if (!sub || await superseded(sub) || staleRemote(sub, remote, event.created_at)) return 'stale';
+    if (Number.isFinite(event.created_at)) sub.lastProviderEventAt = event.created_at;
+    return applyEvent(event, sub, remote);
+  });
+}
+
+async function applyEvent(event, sub, remote) {
   const type = event.event;
   const plan = await Plan.findOne({ key: sub.planKey }).select('name').lean();
   const name = plan?.name || sub.planKey;
@@ -249,10 +340,11 @@ async function processEvent(event) {
       const lastPayment = event.payload?.payment?.entity?.id;
       applyRemote(sub, remote, { paid: true });
       if (lastPayment) sub.lastPaymentId = lastPayment;
-      sub.endedAt = null;
-      await sub.save();
       const paidPaise = event.payload?.payment?.entity?.amount;
-      await settlePayment(sub, { paymentId: lastPayment || '', amountPaise: Number.isFinite(paidPaise) && paidPaise > 0 ? paidPaise : undefined });
+      if (Number.isFinite(paidPaise) && paidPaise > 0) sub.settlementAmount = paidPaise;
+      if (!sub.paidCount) sub.paidCount = 1;
+      await sub.save();
+      if (!await settlePayment(sub, { paymentId: lastPayment || '' })) throw new Error('Payment settlement incomplete');
       await notify(sub.userId, {
         type: 'plan_paid',
         level: 'success',

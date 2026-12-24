@@ -36,12 +36,12 @@ function Header() {
         <Link to={PATHS.home} aria-label="Reachroute home">
           <Logo />
         </Link>
-        <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
+        <nav aria-label="Main" className="hidden items-center gap-1 lg:flex">
           {NAV.map((n) => (
             <NavLink key={n.to} to={n.to} className={link}>{n.label}</NavLink>
           ))}
         </nav>
-        <div className="hidden items-center gap-2 md:flex">
+        <div className="hidden items-center gap-2 lg:flex">
           {signedIn ? (
             <Link to="/dashboard" className="rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-stone-700">Open dashboard</Link>
           ) : (
@@ -53,7 +53,7 @@ function Header() {
         </div>
         <button
           type="button"
-          className="grid h-10 w-10 place-items-center rounded-lg text-stone-800 hover:bg-stone-200/60 md:hidden"
+          className="grid h-10 w-10 place-items-center rounded-lg text-stone-800 hover:bg-stone-200/60 lg:hidden"
           aria-expanded={open}
           aria-controls="mobile-menu"
           aria-label={open ? 'Close menu' : 'Open menu'}
@@ -63,7 +63,7 @@ function Header() {
         </button>
       </Container>
       {open && (
-        <div id="mobile-menu" className="border-t border-stone-200 bg-stone-50 md:hidden">
+        <div id="mobile-menu" className="max-h-[calc(100dvh-4rem)] overflow-y-auto border-t border-stone-200 bg-stone-50 lg:hidden">
           <Container className="flex flex-col gap-1 py-3">
             {NAV.map((n) => (
               <NavLink key={n.to} to={n.to} className={({ isActive }) => `rounded-lg px-3 py-3 text-base font-medium ${isActive ? 'bg-stone-200/60 text-stone-900' : 'text-stone-700'}`}>{n.label}</NavLink>
@@ -110,7 +110,7 @@ function Footer() {
           </div>
           <FooterColumn title="Product">
             <FLink to={PATHS.whatsapp}>Bulk WhatsApp messaging</FLink>
-            <FLink to={PATHS.email}>Bulk email sending</FLink>
+            <FLink to={PATHS.email}>Bulk email (paused)</FLink>
             <FLink to={PATHS.instagram}>Bulk Instagram (planned)</FLink>
             <FLink to={PATHS.facebook}>Bulk Facebook (planned)</FLink>
             <FLink to={PATHS.pricing}>Pricing</FLink>

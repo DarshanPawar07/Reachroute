@@ -3,10 +3,10 @@
 A web app with two features:
 
 1. **Bulk email** - upload a contact list, write a message, send it through your own SMTP account.
-2. **Bulk WhatsApp** - link your WhatsApp by QR code, upload a contact list, send a message.
+2. **Bulk WhatsApp** - link your WhatsApp by phone number or QR code, upload a contact list, send a message.
 
 ```
-backend/    Express + MongoDB + Redis (BullMQ queues) + Baileys + Nodemailer
+backend/    Express + MongoDB dispatcher + optional Redis rate limits + Baileys + Nodemailer
 frontend/   React + Vite + Tailwind
 ```
 
@@ -16,7 +16,7 @@ frontend/   React + Vite + Tailwind
 
 ## Run it locally
 
-You need Node 20+ and Docker (for MongoDB and Redis).
+Use Node 24 and MongoDB 7 or 8. Docker Compose can start MongoDB and optional Redis locally.
 
 ```bash
 # 1. databases
@@ -25,32 +25,34 @@ docker compose up -d
 # 2. backend
 cd backend
 cp .env.example .env            # then set JWT_SECRET and ENCRYPTION_KEY
-npm install express@5 cors helmet express-rate-limit mongoose bullmq ioredis \
-  @whiskeysockets/baileys pino qrcode multer csv-parse exceljs libphonenumber-js \
-  jsonwebtoken bcryptjs dotenv nodemailer sanitize-html
+npm ci
 npm run dev                     # http://localhost:4000
 
 # 3. frontend (new terminal)
 cd frontend
 cp .env.example .env
-npm install react react-dom react-router-dom
-npm install -D vite @vitejs/plugin-react tailwindcss @tailwindcss/vite
+npm ci
 npm run dev                     # http://localhost:5173
 ```
 
 Open http://localhost:5173, create an account, and:
 
 - **Email:** Email -> Set up email (enter your SMTP details, press "Send test email") -> New campaign.
-- **WhatsApp:** WhatsApp -> Connect WhatsApp (scan the QR in Linked devices) -> New campaign.
+- **WhatsApp:** On mobile, enter your own number with the country code and tap **Get linking code**. In WhatsApp open **Linked devices → Link a device → Link with phone number instead** and enter the code. Return to the browser and choose **New campaign**. On desktop you can also scan the QR code.
 
 To test email without a real provider, run [Mailpit](https://github.com/axllent/mailpit) and set
 `ALLOW_PRIVATE_SMTP=true` in `backend/.env`, then use host `localhost`, port `1025`.
 
 ## Contact files
 
-`.csv`, `.xlsx` or `.json`, with a name column and a phone column (WhatsApp) or email column (email).
-Each campaign screen has a "Download a sample file" link. Message templates support `{{name}}`;
-WhatsApp messages also support `{Hi|Hello|Hey}` to vary the wording.
+Open **Contact lists** to download a converted CSV without saving a list, or use **Upload a file** in either campaign editor. You can also import into an existing list.
+
+1. Choose a channel and upload an Excel workbook (.xlsx), CSV, TSV, delimited UTF-8 text or JSON array of objects. Save older .xls files as .xlsx first. The original file is uploaded for processing on each preview. No list or campaign is created during preview.
+2. Pick the worksheet and header row. Map the recipient column and optional name. Review **Extra columns to keep** for personalization fields such as `{{city}}`. Up to 20 extras can be kept. Clear extras to exclude them all.
+3. Choose all rows, the first N valid unique recipients, or a row range. Rows 45 through 105 include both endpoints. The header and blank rows count toward row numbers. For JSON, the generated header occupies row 1. For delimited text, a quoted multiline record counts as one row.
+4. Choose **Preview contacts**. Review invalid and duplicate counts, then download the CSV, save a list, or finish the campaign. Editing the selection requires a fresh preview. Consent, opt-outs and account limits still apply.
+
+Source and output files are limited to 2 MB. The converter accepts up to 50,000 data rows and 256 source columns. Use text cells with country codes for phone numbers. Excel formulas must already have saved results. The direct campaign and list upload APIs still accept CSV, XLSX and JSON.
 
 ## How email sending works
 
@@ -62,13 +64,14 @@ WhatsApp messages also support `{Hi|Hello|Hey}` to vary the wording.
 
 ## API
 
-All routes except auth and `/unsubscribe` need `Authorization: Bearer <token>`.
+Authenticated API requests need `Authorization: Bearer <token>`.
 
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/auth/register`, `/api/auth/login` | `{email, password}` -> `{token}` |
 | GET | `/api/dashboard` | connection state, usage in the last 24h, recent campaigns |
 | POST | `/api/whatsapp/connect` | start a session, returns status + QR |
+| POST | `/api/whatsapp/pair-code` | request a linking code with `{ phone }` including country code |
 | GET | `/api/whatsapp/status` | poll every ~2s while `status === "qr"` |
 | POST | `/api/whatsapp/disconnect` | log out and delete the saved session |
 | POST/GET | `/api/whatsapp/campaigns` | create (multipart: `file`, `name`, `message`, `consentConfirmed`, `appendOptOut`) / list |
@@ -95,15 +98,15 @@ opt-outs are honored.
 | Opt-out | incoming "STOP" reply | unsubscribe link |
 | Other | number checked with `onWhatsApp()`, typing indicator | SMTP host must be public (blocks SSRF) |
 
-All limits are in `backend/.env`.
+Account and plan overrides take precedence over the defaults in `backend/.env`.
 
 ## Before you put this on the internet
 
 - Set strong `JWT_SECRET` and `ENCRYPTION_KEY`, serve everything over https, and set `NODE_ENV=production`.
-- Encrypt `backend/.wa-sessions/` at rest (anyone with those files can act as the linked WhatsApp account).
+- WhatsApp session data is in MongoDB. Protect the database, backups and encryption key.
 - Run one backend instance, or add sticky routing: each Baileys session must live in exactly one process.
 - Email deliverability needs a real sending domain with SPF, DKIM and DMARC set up at your provider.
 - Handle bounces and spam complaints (webhooks from SES/Brevo) before sending large volumes.
 - Newer WhatsApp versions sometimes use `@lid` identifiers in incoming messages, so STOP matching by
   phone number may miss some replies. Test with real replies.
-- Add tests, and pin dependency versions after your first install.
+- Follow the [deployment and recovery checklist](docs/RELEASE.md).

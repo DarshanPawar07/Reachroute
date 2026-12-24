@@ -18,26 +18,26 @@ const read = () => {
  */
 export default function GettingStarted({ data }) {
   const [hidden, setHidden] = useState(read);
-  const channelReady = data.whatsapp.status === 'connected' || data.email.configured;
+  const channelReady = data.whatsapp.status === 'connected';
   const hasCampaign = (data.recent || []).length > 0;
   const steps = [
     {
       done: channelReady,
-      title: 'Connect WhatsApp or add your email settings',
-      text: 'Scan a QR code to link your WhatsApp, or enter your email (SMTP) details. It takes about two minutes.',
-      links: [['/whatsapp', 'Connect WhatsApp'], ['/email/settings', 'Add email settings']],
+      title: 'Connect WhatsApp',
+      text: 'Use a linking code or scan a QR code to connect WhatsApp. It takes about two minutes.',
+      links: [['/whatsapp', 'Connect WhatsApp']],
     },
     {
       done: data.hasList || hasCampaign,
       title: 'Add your contacts',
-      text: 'Upload a CSV or Excel file with names and phone numbers or emails. Save it as a list to use again.',
+      text: 'Upload a CSV or Excel file with names and phone numbers. Save it as a list to use again.',
       links: [['/lists', 'Open contact lists']],
     },
     {
       done: hasCampaign,
       title: 'Send your first campaign',
-      text: 'Start with only your own number or email, to see exactly what people will get. Then send to everyone.',
-      links: [['/whatsapp/new', 'New WhatsApp campaign'], ['/email/new', 'New email campaign']],
+      text: 'Start with only your own number, to see exactly what people will get. Then send to everyone.',
+      links: [['/whatsapp/new', 'New WhatsApp campaign']],
     },
   ];
   const left = steps.filter((s) => !s.done).length;

@@ -36,6 +36,7 @@ export const Lead = ({ children, className = '', light = false }) => (
 
 /** Says whether a channel works today or is only planned. */
 export function StatusChip({ status }) {
+  if (status === 'paused') return <span className="rounded-full bg-amber-50 px-3 py-1 text-sm font-semibold text-amber-900">Paused</span>;
   return status === 'live' ? (
     <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
       <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Available now

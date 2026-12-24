@@ -27,6 +27,9 @@ const attachmentRefSchema = new Schema(
 );
 
 const campaignFields = () => ({
+  submissionId: String,
+  submissionFingerprint: { type: String, select: false },
+  listClaim: { type: Schema.Types.ObjectId, index: true, sparse: true },
   userId: ref('User'),
   name: { type: String, required: true, trim: true },
   status: { type: String, enum: CAMPAIGN_STATUSES, default: 'preparing' },
@@ -46,6 +49,8 @@ const campaignFields = () => ({
 
 /** Fields shared by both recipient collections. */
 const recipientFields = (campaignModel) => ({
+  listContactId: Schema.Types.ObjectId,
+  listVersion: Number,
   campaignId: ref(campaignModel),
   userId: ref('User'),
   name: { type: String, default: '' },
@@ -142,6 +147,7 @@ const campaignSchema = new Schema(
   { ...campaignFields(), template: { type: String, required: true }, appendOptOut: { type: Boolean, default: true } },
   { timestamps: true }
 );
+campaignSchema.index({ userId: 1, submissionId: 1 }, { unique: true, partialFilterExpression: { submissionId: { $type: 'string' } } });
 campaignSchema.index({ userId: 1, createdAt: -1 });
 campaignSchema.index({ userId: 1, status: 1 });
 campaignSchema.index({ status: 1, updatedAt: 1 });
@@ -259,6 +265,7 @@ const emailCampaignSchema = new Schema(
   },
   { timestamps: true }
 );
+emailCampaignSchema.index({ userId: 1, submissionId: 1 }, { unique: true, partialFilterExpression: { submissionId: { $type: 'string' } } });
 emailCampaignSchema.index({ userId: 1, createdAt: -1 });
 emailCampaignSchema.index({ userId: 1, status: 1 });
 emailCampaignSchema.index({ status: 1, updatedAt: 1 });
@@ -309,6 +316,8 @@ const listContactSchema = new Schema(
     name: { type: String, default: '' },
     fields: { type: Schema.Types.Mixed, default: undefined }, // the contact's other columns
     value: { type: String, required: true }, // phone digits (WhatsApp) or lower-case email (email)
+    deliveryVersion: { type: Number, default: 0 },
+    reservation: { type: Schema.Types.ObjectId, index: true, sparse: true },
     lastCampaignAt: { type: Date, default: null }, // null = never included in a campaign
     groups: { type: [String], default: [] }, // labels the owner put on this contact (lower case): "pune", "customers"
   },
@@ -365,6 +374,7 @@ const planSchema = new Schema(
     name: { type: String, required: true, trim: true },
     limits: { type: limitsSchema, default: () => ({}) },
     // What the plan costs, in rupees, for a month and for a year. 0 = not sold online (free, or handled by hand).
+    v2PricingApplied: Boolean,
     priceMonthly: { type: Number, default: 0, min: 0 },
     priceYearly: { type: Number, default: 0, min: 0 },
     tagline: { type: String, default: '', trim: true },
@@ -383,6 +393,10 @@ const planSchema = new Schema(
 // One paid subscription at Razorpay. The newest active one decides what an account is paying for.
 const subscriptionSchema = new Schema(
   {
+    lastCheckedAt: Date,
+    lastProviderEventAt: Number,
+    settledCount: { type: Number, default: 0 },
+    settlementAmount: Number,
     userId: ref('User'),
     planKey: { type: String, required: true },
     interval: { type: String, enum: ['month', 'year'], required: true },
@@ -633,7 +647,7 @@ const paymentRequestSchema = new Schema(
     amountPaise: { type: Number, required: true }, // the price when the request was made
     reference: { type: String, required: true, unique: true }, // short code the customer puts in the payment note
     utr: { type: String, default: '' }, // the 12-digit UPI transaction id the customer gives
-    status: { type: String, enum: ['pending', 'submitted', 'confirmed', 'rejected', 'cancelled'], default: 'pending' },
+    status: { type: String, enum: ['pending', 'submitted', 'processing', 'confirmed', 'rejected', 'cancelled'], default: 'pending' },
     submittedAt: { type: Date, default: null },
     decidedAt: { type: Date, default: null },
     decidedBy: { type: String, default: '' },

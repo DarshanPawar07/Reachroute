@@ -16,7 +16,7 @@ export default function Pricing() {
           <Breadcrumbs items={pageFor(PATHS.pricing).crumbs} />
           <H1 className="max-w-3xl">Free to start. Pay when your volume grows.</H1>
           <Lead className="mt-6">
-            The free plan gives you 50 WhatsApp messages and 100 emails to try it with, and every feature is included. Pro and Premium add monthly volume, daily limits and bigger lists. There are no per-message fees.
+            Bulk email is paused on all plans. The free plan gives you 50 WhatsApp messages to try it with, and every feature is included. Pro and Premium add monthly volume, daily limits and bigger lists. There are no per-message fees.
           </Lead>
         </Container>
       </section>
@@ -31,7 +31,7 @@ export default function Pricing() {
       <Section label="Compare plans">
         <H2 className="mb-8">Every limit, side by side</H2>
         <CompareTable />
-        <p className="mt-4 text-sm text-stone-500">Daily limits count the last 24 hours. The monthly amount counts WhatsApp and email together over the last 30 days. The free allowance never refills. Your email provider and WhatsApp apply their own limits as well.</p>
+        <p className="mt-4 text-sm text-stone-500">Daily limits count the last 24 hours. The monthly amount counts messages over the last 30 days. The free allowance never refills. WhatsApp applies its own limits as well.</p>
       </Section>
 
       <Section tone="soft" label="Included in every plan">

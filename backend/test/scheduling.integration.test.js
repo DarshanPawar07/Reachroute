@@ -132,8 +132,11 @@ test('a scheduled campaign waits for its start time, then sends', T, async () =>
   // the start time arrives
   await Campaign.updateOne({ _id: c._id }, { startAt: new Date(Date.now() - 1000) });
   await makeDue(c);
-  await engine.tick();
-  await waitUntil(async () => (await count(c, 'sent')) === 3);
+  // WhatsApp releases one send at a time. Drive successive worker passes.
+  await waitUntil(async () => {
+    await engine.tick();
+    return (await count(c, 'sent')) === 3;
+  });
   assert.equal(delivered, 3);
 });
 
@@ -235,8 +238,11 @@ test('an open send window changes nothing: sending starts right away', T, async 
   const engine = createEngine(channelWith(async () => (delivered++, { outcome: 'sent' }), {}, [userId]));
   const c = await engine.createCampaign({ userId, fields, contacts: contacts(2), sendWindow: openNow() });
   await makeDue(c);
-  await engine.tick();
-  await waitUntil(async () => (await count(c, 'sent')) === 2);
+  // WhatsApp releases one send at a time. Drive successive worker passes.
+  await waitUntil(async () => {
+    await engine.tick();
+    return (await count(c, 'sent')) === 2;
+  });
   assert.equal(delivered, 2);
 });
 

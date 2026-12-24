@@ -78,6 +78,7 @@ function UpiPanel({ request, upi, planName, onChange, onNote }) {
     await api(`/api/billing/upi/${r.id}/cancel`, { method: 'POST' });
     onChange();
   });
+  if (r.status === 'processing') return <p>Your payment is being applied. Please do not pay again.</p>;
   if (r.status === 'submitted') {
     return (
       <Card className="space-y-2 border-emerald-600">
@@ -118,26 +119,23 @@ function UpiPanel({ request, upi, planName, onChange, onNote }) {
 /** The few numbers that tell plans apart, from what the server says right now. */
 function facts(l) {
   const out = [];
-  if (l.waLifetimeCap || l.emailLifetimeCap) out.push(`${n(l.waLifetimeCap)} WhatsApp + ${n(l.emailLifetimeCap)} emails in total, not refilled`);
+  if (l.waLifetimeCap) out.push(`${n(l.waLifetimeCap)} WhatsApp messages in total, not refilled`);
   if (l.monthlyCap) out.push(`${n(l.monthlyCap)} messages a month`);
   out.push(`${n(l.waDailyCap)} WhatsApp a day (${n(l.waHourlyCap)} an hour)`);
-  out.push(`${n(l.emailDailyCap)} emails a day`);
   out.push(`${n(l.maxActiveCampaigns)} campaign${l.maxActiveCampaigns === 1 ? '' : 's'} at once`);
-  out.push(`${n(l.waMaxUpload)} WhatsApp / ${n(l.emailMaxUpload)} email contacts per upload`);
+  out.push(`${n(l.waMaxUpload)} WhatsApp contacts per upload`);
   return out;
 }
 
 const ROWS = [
-  ['Included messages', (l) => (l.monthlyCap ? `${n(l.monthlyCap)} a month` : l.waLifetimeCap || l.emailLifetimeCap ? `${n(l.waLifetimeCap)} WhatsApp + ${n(l.emailLifetimeCap)} emails, once` : 'No total limit')],
+  ['Included messages', (l) => (l.monthlyCap ? `${n(l.monthlyCap)} a month` : l.waLifetimeCap ? `${n(l.waLifetimeCap)} WhatsApp messages, once` : 'No total limit')],
   ['WhatsApp a day', (l) => n(l.waDailyCap)],
   ['WhatsApp an hour', (l) => n(l.waHourlyCap)],
-  ['Emails a day', (l) => n(l.emailDailyCap)],
   ['Campaigns at once', (l) => n(l.maxActiveCampaigns)],
   ['Contacts per WhatsApp upload', (l) => n(l.waMaxUpload)],
-  ['Contacts per email upload', (l) => n(l.emailMaxUpload)],
   ['Saved contact lists', (l) => n(l.maxLists)],
   ['Saved templates', (l) => n(l.maxTemplates)],
-  ['Attachment size (WhatsApp / email)', (l) => `${n(l.waAttachmentMb)} / ${n(l.emailAttachmentMb)} MB`],
+  ['Attachment size (WhatsApp)', (l) => `${n(l.waAttachmentMb)} MB`],
 ];
 
 /** The plans side by side, so "what do I get on Pro?" is one glance. Prices follow the Monthly / Yearly switch. */
@@ -152,7 +150,7 @@ function Compare({ plans, current, interval }) {
       {!open && <p className="text-sm text-stone-600">See every limit for every plan in one table.</p>}
       {open && (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[34rem] text-left text-sm">
+          <table className="compare-table w-full min-w-[34rem] text-left text-sm">
             <thead>
               <tr className="border-b border-stone-200">
                 <th className="py-2 pr-3 font-medium text-stone-500"><span className="sr-only">Limit</span></th>
@@ -171,7 +169,7 @@ function Compare({ plans, current, interval }) {
               {ROWS.map(([label, get]) => (
                 <tr key={label}>
                   <th scope="row" className="py-2 pr-3 font-normal text-stone-700">{label}</th>
-                  {plans.map((p) => <td key={p.key} className={`px-3 py-2 tabular-nums ${current === p.key ? 'bg-emerald-50' : ''}`}>{get(p.limits)}</td>)}
+                  {plans.map((p) => <td key={p.key} data-label={p.name} className={`px-3 py-2 tabular-nums ${current === p.key ? 'bg-emerald-50' : ''}`}>{get(p.limits)}</td>)}
                 </tr>
               ))}
             </tbody>
@@ -317,17 +315,16 @@ export default function Billing() {
   const free = data.plans.filter((p) => !(p.priceMonthly > 0 || p.priceYearly > 0));
   const hasYearly = paid.some((p) => p.priceYearly > 0);
   const waLife = usage.lifetime.whatsapp;
-  const mailLife = usage.lifetime.email;
 
   return (
     <>
-      <PageHeader title="Plan and billing" subtitle={`You are on the ${data.current.name} plan.`} />
+      <PageHeader title="Plan and billing" subtitle={`You are on the ${data.current.name} plan. Bulk email is paused on all plans.`} />
       <div className="space-y-5">
         {note && <Alert kind={note.kind}>{note.text}</Alert>}
         {!data.enabled && !data.upi && <Alert kind="info">Online payments are not switched on yet. <Link to="/contact?topic=plans" className="font-semibold underline">Write to us</Link> to get a paid plan.</Alert>}
 
         {data.upi && (() => {
-          const open = upiReqs.find((q) => q.status === 'pending' || q.status === 'submitted');
+          const open = upiReqs.find((q) => q.status === 'pending' || ['submitted', 'processing'].includes(q.status));
           const last = upiReqs[0];
           return (
             <div id="upi-panel" className="space-y-3">
@@ -340,10 +337,7 @@ export default function Billing() {
         <Card className="space-y-4">
           <h2 className="text-lg font-semibold">What you have used</h2>
           {waLife.cap > 0 && <Meter label="WhatsApp messages (total, not refilled)" used={waLife.used} cap={waLife.cap} />}
-          {mailLife.cap > 0 && <Meter label="Emails (total, not refilled)" used={mailLife.used} cap={mailLife.cap} />}
-          {usage.month.cap > 0 && <Meter label="Messages in the last 30 days (WhatsApp and email together)" used={usage.month.used} cap={usage.month.cap} />}
-          {!waLife.cap && !mailLife.cap && !usage.month.cap && <p className="text-sm text-stone-600">Your plan has no total limit, only the daily and hourly ones listed below.</p>}
-          {(waLife.cap > 0 && waLife.left === 0) || (mailLife.cap > 0 && mailLife.left === 0) ? <Alert kind="info">Your free allowance is used up. Choose a plan below to keep sending.</Alert> : null}
+          {usage.month.cap > 0 && <Meter label="Messages in the last 30 days (including earlier email sends)" used={usage.month.used} cap={usage.month.cap} />}
         </Card>
 
         {sub && (

@@ -54,13 +54,23 @@ export async function useMongoAuthState(userId) {
   };
   const remove = (key) => WaAuth.deleteOne({ userId: uid, key });
 
-  const creds = (await read('creds')) || initAuthCreds();
+  // Baileys sets me and emits an update before phone approval. Only the
+  // successful pairing update supplies the signed account (also for QR).
+  const saved = await read('creds');
+  const incomplete = saved?.pairingCode && !saved.account;
+  if (incomplete) await remove('creds');
+  const creds = !saved || incomplete ? initAuthCreds() : saved;
+  delete creds.pairingCode;
   log.info({ userId: uid, registered: Boolean(creds.registered), hasAccount: Boolean(creds.me) }, 'loaded WhatsApp login state');
 
   // Saves of the main login record happen one after another, so an older save can never land after a newer one.
   let credsChain = Promise.resolve();
   const saveCreds = () => {
-    const run = credsChain.then(() => write('creds', creds));
+    if (creds.pairingCode && !creds.account) return Promise.resolve();
+    // Leave the live socket untouched. Never persist a one-time code.
+    const snapshot = { ...creds };
+    delete snapshot.pairingCode;
+    const run = credsChain.then(() => write('creds', snapshot));
     credsChain = run.catch(() => {});
     return track(run);
   };

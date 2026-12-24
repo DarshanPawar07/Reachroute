@@ -38,10 +38,10 @@ test('the starting plans pass the same checks as limits typed into the admin scr
   const [free, pro, premium] = DEFAULT_PLANS;
   assert.equal(free.limits.waLifetimeCap, 50);
   assert.equal(free.limits.emailLifetimeCap, 100);
-  assert.equal(pro.priceMonthly, 699);
-  assert.equal(pro.priceYearly, 6990);
-  assert.equal(premium.priceMonthly, 1499);
-  assert.equal(premium.priceYearly, 14990);
+  assert.equal(pro.priceMonthly, 399);
+  assert.equal(pro.priceYearly, 3990);
+  assert.equal(premium.priceMonthly, 799);
+  assert.equal(premium.priceYearly, 7990);
   assert.equal(pro.limits.monthlyCap, 5000);
   assert.equal(premium.limits.monthlyCap, 20000);
   assert.equal(pro.limits.waHourlyCap, 40);

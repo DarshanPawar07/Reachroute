@@ -19,14 +19,14 @@ export default function ComingSoon({ channel }) {
         </span>
         <h2 className="mt-5 text-2xl font-semibold">{c.name} messaging is coming soon</h2>
         <p className="mx-auto mt-3 max-w-md leading-relaxed text-stone-600">
-          We are working on it and will launch it in some time. It will use the same lists, templates, scheduling and reports as your WhatsApp and email campaigns.
+          We are working on it and will launch it in some time. It will use the same lists, templates, scheduling and reports as your WhatsApp campaigns.
         </p>
         <div className="mt-7 flex flex-wrap justify-center gap-3">
           <Link to="/whatsapp" className="inline-flex rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700">
             Go to WhatsApp
           </Link>
           <Link to="/email" className="inline-flex rounded-xl border border-stone-300 px-5 py-2.5 text-sm font-semibold text-stone-900 transition hover:border-stone-500">
-            Go to Email
+            View email history
           </Link>
         </div>
         <p className="mt-6 text-sm text-stone-500">

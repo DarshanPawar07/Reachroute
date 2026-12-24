@@ -1,3 +1,4 @@
+import { pairingNumber, requestLinkCode } from '../whatsapp/pairing.js';
 import { Router } from 'express';
 import { whatsappEngine } from '../engine/channels.js';
 import { evaluateHealth } from '../whatsapp/health.js';
@@ -17,6 +18,13 @@ export function whatsappRouter({ connectLimiter } = {}) {
   router.post('/connect', ...(connectLimiter ? [connectLimiter] : []), async (req, res) => {
     await startSession(req.userId); // returns null if another instance already owns it; status below tells the story
     res.json(await getStatus(req.userId));
+  });
+
+  router.post('/pair-code', ...(connectLimiter ? [connectLimiter] : []), async (req, res) => {
+    const digits = pairingNumber(req.body?.phone);
+    const entry = await startSession(req.userId);
+    const code = await requestLinkCode(entry, digits);
+    res.set('Cache-Control', 'no-store').json({ code });
   });
 
   // Did WhatsApp refuse this number (restricted or banned)? Until when, what to do next, and which campaigns are waiting.

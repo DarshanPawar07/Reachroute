@@ -34,7 +34,7 @@ export async function billingSummary() {
   const collected = subs.reduce((sum, i) => sum + i.totalPaise, 0);
   const refunded = subs.reduce((sum, i) => sum + refundedPaise(i), 0);
   return {
-    waitingUpi: await PaymentRequest.countDocuments({ status: 'submitted' }),
+    waitingUpi: await PaymentRequest.countDocuments({ status: { $in: ['submitted', 'processing'] } }),
     payingAccounts: live.length,
     renewingAccounts: live.filter((s) => !s.cancelAtCycleEnd).length,
     monthlyRecurring: Math.round(monthly) / 100, // rupees a month that will keep coming if nobody cancels
@@ -134,14 +134,14 @@ export async function issueCreditNote(invoiceId, { amount, reason } = {}, adminE
   return { invoice: invoiceRow(updated), note, email: inv.buyer?.email || '', userId: inv.userId };
 }
 
-const REQUEST_STATUSES = new Set(['', 'open', 'pending', 'submitted', 'confirmed', 'rejected', 'cancelled']);
+const REQUEST_STATUSES = new Set(['', 'open', 'pending', 'submitted', 'processing', 'confirmed', 'rejected', 'cancelled']);
 
 /** UPI payments waiting to be checked (default), or any status. */
 export async function listUpiRequests(query = {}) {
   const status = one('status', query.status) || 'open';
   if (!REQUEST_STATUSES.has(status)) throw bad('That status is not one of the request statuses');
   const { size, pageNo } = paging(query);
-  const filter = status === 'open' ? { status: 'submitted' } : { status };
+  const filter = status === 'open' ? { status: { $in: ['submitted', 'processing'] } } : { status };
   const [total, rows] = await Promise.all([
     PaymentRequest.countDocuments(filter).maxTimeMS(5000),
     PaymentRequest.find(filter).sort({ createdAt: status === 'open' ? 1 : -1 }).skip((pageNo - 1) * size).limit(size).maxTimeMS(5000).lean(),

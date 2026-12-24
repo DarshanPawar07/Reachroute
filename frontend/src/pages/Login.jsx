@@ -88,7 +88,7 @@ export default function Login({ initialMode = 'login' }) {
   return (
     <AuthShell
       title={login_ ? 'Welcome back' : 'Create your free account'}
-      subtitle={login_ ? 'Log in to send your next campaign.' : 'No card needed. 50 WhatsApp messages and 100 emails, free.'}
+      subtitle={login_ ? 'Log in to send your next campaign.' : 'No card needed. 50 WhatsApp messages, free.'}
       footer={
         <>
           {login_ ? 'New to Reachroute?' : 'Already have an account?'}{' '}

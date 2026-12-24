@@ -11,8 +11,8 @@ export default function Features() {
       <section className="pb-12 pt-10 sm:pb-16 sm:pt-14">
         <Container>
           <Breadcrumbs items={pageFor(PATHS.features).crumbs} />
-          <H1 className="max-w-3xl">Everything you need to send bulk WhatsApp messages and emails</H1>
-          <Lead className="mt-6">Personalised messages, a safe sending pace, scheduling, templates, contact lists, reports and automatic opt-out handling, for WhatsApp and email, in one place.</Lead>
+          <H1 className="max-w-3xl">Everything you need to send bulk WhatsApp messages</H1>
+          <Lead className="mt-6">Personalised messages, a safe sending pace, scheduling, templates, contact lists, reports and automatic opt-out handling, for WhatsApp, in one place.</Lead>
         </Container>
       </section>
 

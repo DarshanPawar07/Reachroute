@@ -12,16 +12,16 @@ const HOME = crumb('Home', PATHS.home);
 export const PAGES = [
   {
     path: PATHS.home,
-    title: 'Reachroute: Bulk WhatsApp and Email Sender for Business',
-    description: 'Send bulk WhatsApp messages and bulk emails from one dashboard, at a safe pace, from your own number and email. Try it free with 50 WhatsApp messages and 100 emails.',
+    title: 'Reachroute: Bulk WhatsApp Sender for Business',
+    description: 'Send bulk WhatsApp messages from one dashboard, at a safe pace, from your own number. Try it free with 50 WhatsApp messages.',
     faq: HOME_FAQ,
     priority: 1.0,
     changefreq: 'weekly',
   },
   {
     path: PATHS.features,
-    title: 'Features: Bulk WhatsApp, Email and More | Reachroute',
-    description: 'Personalised messages, scheduling, templates, contact lists, A/B subject lines, reports and automatic opt-out handling for bulk WhatsApp and email campaigns.',
+    title: 'Features: Bulk WhatsApp Messaging | Reachroute',
+    description: 'Personalised messages, scheduling, templates, contact lists, reports and automatic opt-out handling for bulk WhatsApp campaigns.',
     crumbs: [HOME, crumb('Features', PATHS.features)],
     priority: 0.9,
     changefreq: 'monthly',
@@ -37,17 +37,17 @@ export const PAGES = [
   },
   {
     path: PATHS.email,
-    title: 'Bulk Email Sender with Unsubscribe Link | Reachroute',
-    description: 'Send bulk email from your own Gmail, Outlook or SMTP account. Personalise every message, A/B test subjects and add an unsubscribe link to each email.',
+    title: 'Bulk email is paused | Reachroute',
+    description: 'Bulk email campaigns are temporarily paused. Review existing reports or start a WhatsApp campaign.',
     crumbs: [HOME, crumb('Features', PATHS.features), crumb('Bulk email', PATHS.email)],
-    faq: CHANNELS.email.faq,
+    faq: [],
     priority: 0.9,
     changefreq: 'monthly',
   },
   {
     path: PATHS.instagram,
     title: 'Bulk Instagram Messaging, Coming Soon | Reachroute',
-    description: 'Instagram direct messages are planned for Reachroute, next to WhatsApp and email. See what we are building and tell us what you would use it for.',
+    description: 'Instagram direct messages are planned for Reachroute, next to WhatsApp. See what we are building and tell us what you would use it for.',
     crumbs: [HOME, crumb('Features', PATHS.features), crumb('Bulk Instagram', PATHS.instagram)],
     faq: CHANNELS.instagram.faq,
     priority: 0.5,
@@ -56,7 +56,7 @@ export const PAGES = [
   {
     path: PATHS.facebook,
     title: 'Bulk Facebook Messenger, Coming Soon | Reachroute',
-    description: 'Facebook Messenger for your business Page is planned for Reachroute, next to WhatsApp and email. See what we are building and tell us what you need.',
+    description: 'Facebook Messenger for your business Page is planned for Reachroute, next to WhatsApp. See what we are building and tell us what you need.',
     crumbs: [HOME, crumb('Features', PATHS.features), crumb('Bulk Facebook', PATHS.facebook)],
     faq: CHANNELS.facebook.faq,
     priority: 0.5,
@@ -65,7 +65,7 @@ export const PAGES = [
   {
     path: PATHS.pricing,
     title: 'Pricing: Free Plan and Paid Plans | Reachroute',
-    description: 'Start free with 50 WhatsApp messages and 100 emails. Compare Free, Pro (₹699 a month), Premium (₹1,499 a month) and Business plans and see exactly what each one allows.',
+    description: 'Start free with 50 WhatsApp messages. Compare Free, Pro (₹399 a month), Premium (₹799 a month) and Business plans.',
     crumbs: [HOME, crumb('Pricing', PATHS.pricing)],
     faq: PRICING_FAQ,
     priority: 0.9,
@@ -74,7 +74,7 @@ export const PAGES = [
   {
     path: PATHS.about,
     title: 'About Reachroute: Consent-First Bulk Messaging',
-    description: 'Why we built Reachroute: bulk WhatsApp and email for people who asked to hear from you, with honest limits, your own accounts and plain pricing.',
+    description: 'Why we built Reachroute: bulk WhatsApp for people who asked to hear from you, with honest limits, your own accounts and plain pricing.',
     crumbs: [HOME, crumb('About', PATHS.about)],
     priority: 0.6,
     changefreq: 'monthly',
@@ -91,7 +91,7 @@ export const PAGES = [
 
 /** Public pages that should NOT be in search results (the sign-in screens, and the not-found page). */
 export const NOINDEX = {
-  [PATHS.login]: { title: 'Log in | Reachroute', description: 'Log in to Reachroute to send your next WhatsApp or email campaign.' },
+  [PATHS.login]: { title: 'Log in | Reachroute', description: 'Log in to Reachroute to send your next WhatsApp campaign.' },
   [PATHS.register]: { title: 'Create your free account | Reachroute', description: 'Create a free Reachroute account. No card needed.' },
   '/404': { title: 'Page not found | Reachroute', description: 'This page does not exist.' },
 };
@@ -119,7 +119,7 @@ function softwareApplication(origin) {
     url: `${origin}/`,
     applicationCategory: 'BusinessApplication',
     operatingSystem: 'Web',
-    description: 'Send bulk WhatsApp messages and bulk emails from one dashboard, at a safe pace, from your own number and your own email account.',
+    description: 'Send bulk WhatsApp messages from one dashboard, at a safe pace, from your own number.',
     offers: PLANS.filter((p) => p.price !== null).map((p) => ({
       '@type': 'Offer',
       name: p.name,

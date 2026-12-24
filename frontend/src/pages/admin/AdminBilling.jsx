@@ -73,19 +73,19 @@ function Subscriptions() {
       {data && (
         <Card>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="stack-table w-full text-left text-sm">
               <thead className="text-[0.8rem] font-semibold text-stone-500">
                 <tr><th className="py-2 pr-3">Account</th><th className="py-2 pr-3">Plan</th><th className="py-2 pr-3">Amount</th><th className="py-2 pr-3">Status</th><th className="py-2 pr-3">Payments</th><th className="py-2">Paid until</th></tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
                 {data.subscriptions.map((s) => (
                   <tr key={s.id}>
-                    <td className="py-2 pr-3"><Link to={`/admin/users/${s.userId}`} className="underline">{s.email}</Link></td>
-                    <td className="py-2 pr-3">{s.planKey}, {s.interval === 'year' ? 'yearly' : 'monthly'}</td>
-                    <td className="py-2 pr-3 tabular-nums">{rupees(s.amount)}</td>
-                    <td className="py-2 pr-3 text-xs">{s.status}{s.cancelAtCycleEnd && s.status === 'active' ? ', ends at period end' : ''}</td>
-                    <td className="py-2 pr-3 tabular-nums">{s.paidCount}</td>
-                    <td className="py-2 text-xs text-stone-600">{day(s.currentEnd) || '-'}</td>
+                    <td data-label="Account" className="py-2 pr-3"><Link to={`/admin/users/${s.userId}`} className="underline">{s.email}</Link></td>
+                    <td data-label="Plan" className="py-2 pr-3">{s.planKey}, {s.interval === 'year' ? 'yearly' : 'monthly'}</td>
+                    <td data-label="Amount" className="py-2 pr-3 tabular-nums">{rupees(s.amount)}</td>
+                    <td data-label="Status" className="py-2 pr-3 text-xs">{s.status}{s.cancelAtCycleEnd && s.status === 'active' ? ', ends at period end' : ''}</td>
+                    <td data-label="Payments" className="py-2 pr-3 tabular-nums">{s.paidCount}</td>
+                    <td data-label="Paid until" className="py-2 text-xs text-stone-600">{day(s.currentEnd) || '-'}</td>
                   </tr>
                 ))}
                 {data.subscriptions.length === 0 && <tr><td colSpan={6} className="py-4 text-stone-500">No subscriptions match.</td></tr>}
@@ -160,6 +160,7 @@ function UpiRequests({ onChanged }) {
                     <div className="text-stone-700">{r.planKey}, {r.interval === 'year' ? 'yearly' : 'monthly'}, {rupees(r.amount)}</div>
                     <div className="text-xs text-stone-500">Note <span className="font-mono">{r.reference}</span>{r.utr && <> · Transaction <span className="font-mono">{r.utr}</span></>} · {day(r.submittedAt || r.createdAt)}{r.decidedBy && <> · {r.status} by {r.decidedBy}</>}{r.decisionNote && <> · {r.decisionNote}</>}</div>
                   </div>
+                  {r.status === 'processing' && <span>Applying payment · automatic retry pending</span>}
                   {r.status === 'submitted' && (
                     <div className="flex flex-wrap items-center gap-2">
                       <Button variant="accent" disabled={busy === r.id} onClick={() => confirm(r)}>Confirm payment</Button>

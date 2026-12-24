@@ -116,35 +116,17 @@ export default function Dashboard() {
               <p className="text-sm text-stone-600">
                 Link your WhatsApp number first.{' '}
                 <Link className="font-semibold text-emerald-700 underline" to="/whatsapp">
-                  Scan the QR code
+                  Link WhatsApp
                 </Link>
               </p>
             ) : null
           }
         />
-        <ChannelTile
-          name="Email"
-          icon="mail"
-          tint="bg-mail-soft text-mail"
-          bar="bg-mail"
-          status={data ? (data.email.configured ? 'connected' : 'disconnected') : null}
-          ready={Boolean(data?.email.configured)}
-          sent={data?.email.sentLast24h}
-          cap={data?.email.dailyCap}
-          left={data?.email.remainingToday}
-          openTo="/email"
-          newTo="/email/new"
-          hint={
-            data && !data.email.configured ? (
-              <p className="text-sm text-stone-600">
-                Add your SMTP details to start sending.{' '}
-                <Link className="font-semibold text-emerald-700 underline" to="/email/settings">
-                  Open email settings
-                </Link>
-              </p>
-            ) : null
-          }
-        />
+        <Card>
+          <h2 className="text-lg font-semibold">Bulk email is paused</h2>
+          <p className="my-3 text-stone-600">WhatsApp campaigns are available. Your past email reports are still here.</p>
+          <Link className="font-semibold text-emerald-700 underline" to="/email">View email history</Link>
+        </Card>
       </div>
 
       <Card className="mt-5">

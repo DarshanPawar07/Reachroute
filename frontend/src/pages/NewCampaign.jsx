@@ -1,5 +1,7 @@
+import ContactImport from '../components/ContactImport.jsx';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { submitCampaign } from '../lib/submitCampaign.js';
 import { api } from '../api.js';
 import AttachmentPicker from '../components/AttachmentPicker.jsx';
 import SchedulePicker from '../components/SchedulePicker.jsx';
@@ -216,8 +218,25 @@ export default function NewCampaign({ kind }) {
     }
   };
 
+  const [preview, setPreview] = useState(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const previewBody = JSON.stringify(isWhatsApp ? { message, appendOptOut } :
+    { subject, body, bodyFormat, ...(abOn && subjectB.trim() ? { subjectB, splitB } : {}) });
+  const showPreview = async () => {
+    setPreviewBusy(true);
+    try {
+      const sample = await api(k.api + '/preview', { method: 'POST', body: JSON.parse(previewBody) });
+      setPreview({ input: previewBody, sample });
+    } catch (err) {
+      setPreview({ input: previewBody, error: err.message });
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
   const submit = async (e) => {
     e.preventDefault();
+    if (source === 'file' && !file) return setError('Preview your contacts before starting.');
     const problem = scheduleProblem(schedule);
     if (problem) {
       setError(problem);
@@ -252,7 +271,7 @@ export default function NewCampaign({ kind }) {
           fd.append('splitB', String(splitB));
         }
       }
-      setResult(await api(k.api, { method: 'POST', form: fd }));
+      setResult(await submitCampaign(k.api, fd));
     } catch (err) {
       setError(err.message);
       setErrorCode(err.code || '');
@@ -267,13 +286,13 @@ export default function NewCampaign({ kind }) {
       <>
         <PageHeader title={campaign.startAt && new Date(campaign.startAt) > new Date() ? 'Campaign scheduled' : 'Campaign started'} />
         <Card className="space-y-3">
-          <p className="text-sm">
+          {result.replayed ? <Alert kind="info">This campaign already exists. No duplicate was created.</Alert> : <p className="text-sm">
             <strong>{summary.queued}</strong> {isWhatsApp ? 'messages' : 'emails'} queued. They go out one at a time with
             short pauses, so a campaign takes a while to finish.
-          </p>
+          </p>}
           {summary.list && (
             <Alert kind="info">
-              Taken from “{summary.list.name}”. {summary.list.notMessagedYet} contact(s) in that list have not been messaged yet.
+              Taken from “{summary.list.name}”. {summary.list.notMessagedYet} contact(s) are still available for a new campaign.
               {summary.list.cappedToDailyLimit && ' You asked for more than today\'s limit allows, so only the number that fits was queued.'}
             </Alert>
           )}
@@ -309,7 +328,7 @@ export default function NewCampaign({ kind }) {
       <PageHeader
         title={`New ${k.label} campaign`}
         actions={
-          <Link to={k.base} className="text-sm underline">
+          <Link to={k.base} className="inline-flex min-h-11 min-w-11 items-center justify-center text-sm underline">
             Cancel
           </Link>
         }
@@ -332,29 +351,23 @@ export default function NewCampaign({ kind }) {
               Upload a file
             </label>
             <label className="flex items-center gap-2">
-              <input type="radio" name="source" checked={source === 'list'} onChange={() => setSource('list')} />
+              <input type="radio" name="source" checked={source === 'list'} onChange={() => { setFile(null); setSource('list'); }} />
               Use a saved list
             </label>
           </div>
 
           {source === 'file' ? (
-            <Field label="Contacts file" hint={`.csv, .xlsx or .json with columns: ${k.columnsHint}. ${k.maxHint}.`}>
-              <input
-                required
-                type="file"
-                accept=".csv,.xlsx,.json"
-                onChange={(e) => setFile(e.target.files[0] || null)}
-                className="block w-full"
-              />
+            <div>
+              <ContactImport kind={kind} onFile={setFile} disabled={busy} />
               <button type="button" onClick={() => downloadSample(kind)} className="mt-1 text-xs underline">
                 Download a sample file
               </button>
-            </Field>
+            </div>
           ) : (
             <div className="space-y-3">
               <Field
                 label="Saved list"
-                hint={lists.length === 0 ? undefined : chosen ? `${chosen.total} contacts, ${chosen.fresh} not messaged yet.` : undefined}
+                hint={lists.length === 0 ? undefined : chosen ? `${chosen.total} contacts, ${chosen.fresh} available for a new campaign.` : undefined}
               >
                 <Select required value={listId} onChange={(e) => setListId(e.target.value)}>
                   <option value="">Choose a list...</option>
@@ -484,6 +497,16 @@ export default function NewCampaign({ kind }) {
             </>
           )}
 
+          <Button type="button" variant="secondary" disabled={previewBusy} onClick={showPreview}>
+            {previewBusy ? 'Preparing preview…' : 'Preview with sample contact'}
+          </Button>
+          {preview?.input === previewBody && (preview.error ? <Alert>{preview.error}</Alert> :
+            <div className="rounded-xl bg-stone-50 p-4 text-sm" aria-live="polite">
+              <p className="mb-3 text-stone-500">Text preview for Alex Morgan, Example Ltd, Mumbai. Other custom fields may be blank.</p>
+              {preview.sample.subject && <strong>{preview.sample.subject}</strong>}
+              {preview.sample.subjectB && <p>Version B · {preview.sample.subjectB}</p>}
+              <p className="mt-2 whitespace-pre-wrap break-words">{preview.sample.text}</p>
+            </div>)}
         </Card>
 
         <Card className="space-y-6">

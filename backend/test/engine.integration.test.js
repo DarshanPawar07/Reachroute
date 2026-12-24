@@ -114,6 +114,18 @@ test('a paused campaign sends nothing until it is resumed', T, () =>
     assert.equal(delivered, 3);
   }));
 
+test('provider rejection pauses immediately and keeps the rest pending', T, () =>
+  withUser(async (userId) => {
+    const engine = createEngine(channelWith(async () => ({
+      outcome: 'failed', error: 'text rejected', pauseAfterFailure: 'Check WhatsApp',
+    })));
+    const c = await engine.createCampaign({ userId, fields, contacts: people(3) });
+    const paused = await drive([engine], c, x => x.status === 'paused');
+    assert.equal(paused.pauseReason, 'Check WhatsApp');
+    assert.equal(paused.failedCount, 1);
+    assert.equal(await Recipient.countDocuments({ campaignId: c._id, status: 'pending' }), 2);
+  }));
+
 test('a campaign pauses itself after several failures in a row', T, () =>
   withUser(async (userId) => {
     const engine = createEngine(channelWith(async () => ({ outcome: 'failed', error: 'boom' })));
@@ -198,3 +210,71 @@ test('a user cannot have more unfinished campaigns than the limit', T, () =>
     for (let i = 0; i < config.maxActiveCampaigns; i++) await engine.createCampaign({ userId, fields, contacts: people(1) });
     await assert.rejects(engine.createCampaign({ userId, fields, contacts: people(1) }), (e) => e.status === 429);
   }));
+
+test('two workers pace overdue rows for one account', T, () => withUser(async (userId) => {
+  let sends = 0;
+  const channel = channelWith(async () => { sends++; return { outcome: 'sent' }; }, { minDelay: 30, maxDelay: 30 });
+  const a = createEngine(channel), b = createEngine(channel);
+  const c = await a.createCampaign({ userId, fields, contacts: people(5) });
+  await makeDue(c);
+  await Promise.all([a.tick(), b.tick()]);
+  await Promise.all([a.stop(), b.stop()]);
+  assert.equal(sends, 1);
+  assert.equal(await Recipient.countDocuments({ campaignId: c._id, status: 'pending' }), 4);
+}));
+
+test('a late deferral cannot leave cancelled work pending', T, () => withUser(async (userId) => {
+  const started = Promise.withResolvers(), result = Promise.withResolvers();
+  const engine = createEngine(channelWith(() => { started.resolve(); return result.promise; }));
+  const c = await engine.createCampaign({ userId, fields, contacts: people(1) });
+  await makeDue(c);
+  await engine.tick();
+  await started.promise;
+  await engine.cancel(userId, c._id);
+  result.resolve({ outcome: 'defer' });
+  await engine.stop();
+  assert.deepEqual(await engine.counts(c._id), { skipped: 1 });
+  assert.equal(await engine.remainingToday(userId), 1000);
+}));
+
+test('last failure completes the campaign and retry respects active limit', T, () => withUser(async (userId) => {
+  const engine = createEngine(channelWith(async () => ({ outcome: 'failed', error: 'mock' })));
+  const create = () => engine.createCampaign({ userId, fields, contacts: people(1) });
+  const c = await create();
+  await Campaign.updateOne({ _id: c._id }, { consecutiveFailures: config.maxConsecutiveFailures - 1 });
+  await drive([engine], c, x => x.status === 'completed');
+  for (let i = 0; i < config.maxActiveCampaigns; i++) await create();
+  await assert.rejects(engine.retryFailed(userId, c._id), e => e.status === 429);
+  assert.deepEqual(await engine.counts(c._id), { failed: 1 });
+}));
+
+test('the last shared quota slot can only be queued on one channel', T, () => withUser(async (userId) => {
+  // Reuse the mock recipient schema for both engines. The critical section must span channels.
+  const make = (name) => createEngine({
+    ...channelWith(async () => ({ outcome: 'sent' })), name,
+    checkQuota: async () => {
+      const used = await Recipient.countDocuments({ userId });
+      await sleep(100);
+      if (used) throw Object.assign(new Error('quota'), { status: 402 });
+    },
+  });
+  const submissions = ['email', 'whatsapp'].map(name => make(name).createCampaign({ userId, fields, contacts: people(1) }));
+  const results = await Promise.allSettled(submissions);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  assert.equal(results.find(r => r.status === 'rejected').reason.status, 402);
+}));
+
+test('release 3: two dispatchers share the last daily slot after downtime', T, () => withUser(async userId => {
+  let sends = 0;
+  const channel = channelWith(async () => { sends++; return { outcome: 'sent' }; }, { dailyCap: 2 });
+  const a = createEngine(channel), b = createEngine(channel);
+  const c = await a.createCampaign({ userId, fields, contacts: people(2) });
+  await Recipient.updateMany({ campaignId: c._id }, { scheduledFor: new Date(Date.now() - 25 * 3600000) });
+  channel.limits.dailyCap = 1;
+  assert.equal(await a.remainingToday(userId), 0);
+  await Promise.all([a.tick(), b.tick()]);
+  await Promise.all([a.stop(), b.stop()]);
+  assert.equal(sends, 1);
+  const waiting = await Recipient.findOne({ campaignId: c._id, status: 'pending' });
+  assert.ok(waiting.scheduledFor > new Date());
+}));

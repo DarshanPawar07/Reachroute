@@ -121,7 +121,34 @@ export const whatsappChannel = {
         // WhatsApp keeps refusing this number: stop and keep this contact (and the rest) waiting instead of marking them failed.
         const ownNumber = wa.ownPhone(userId);
         restrictionEvents.emit('detected', { userId, phone: ownNumber, source: 'send', code: err?.output?.statusCode ?? err?.statusCode, reason: err.message });
-        return { outcome: 'failed', pause: restrictedReason(ownNumber) };
+        if (!err.waPartial) return { outcome: 'failed', pause: restrictedReason(ownNumber) };
+      }
+      if (!err.waPartial && ['device sessions', 'recipient identity'].includes(err.waStage)) {
+        return { outcome: 'failed', pause: 'WhatsApp could not establish a secure connection to the recipient devices. No message was sent. Check Linked devices before resuming.' };
+      }
+      if (err.waStage === 'lookup') {
+        return { outcome: 'failed', pause: 'WhatsApp rejected the number lookup. Check Linked devices and reconnect before resuming.' };
+      }
+      if (!err.waPartial && ['media connection', 'media upload', 'attachment'].includes(err.waStage)) {
+        const pause = {
+          'media connection': 'WhatsApp media connection failed before upload. Reconnect WhatsApp and test the file with one contact.',
+          'media upload': 'WhatsApp file upload failed before sending. Check the connection and test the file with one contact.',
+          attachment: 'Could not prepare the attachment. Check the file type and try uploading it again.',
+        }[err.waStage];
+        return { outcome: 'failed', pause };
+      }
+      if (!err.waPartial && ['unconfirmed', 'text'].includes(err.waStage)) {
+        const reason = 'WhatsApp did not confirm the message. Check the chat before retrying.';
+        return { outcome: 'failed', error: reason, ambiguous: true, pauseAfterFailure: reason };
+      }
+      if (err.waStage === 'attachment relay') {
+        const reason = 'File uploaded, but WhatsApp did not confirm the message. Check the chat before retrying.';
+        return { outcome: 'failed', error: reason, ambiguous: true, pauseAfterFailure: reason };
+      }
+      if (err.waStage) {
+        const reason = err.waPartial ? 'Part of the message was sent. Check the chat before retrying.'
+          : 'WhatsApp rejected the ' + err.waStage + ' request. Check the campaign and connection.';
+        return { outcome: 'failed', error: reason, ambiguous: err.waPartial, pauseAfterFailure: reason };
       }
       return { outcome: 'failed', error: err.message };
     }
@@ -221,3 +248,9 @@ export const emailEngine = createEngine(emailChannel);
 restrictionEvents.on('detected', (details) => {
   handleRestriction(details.userId, details, { engine: whatsappEngine }).catch((err) => logger.error({ err: err.message, userId: String(details.userId) }, 'could not handle the WhatsApp restriction'));
 });
+
+// Preserve pending recipients for manual review even after the service returns.
+export async function pauseEmailCampaigns() {
+  const owners = await emailChannel.Campaign.distinct('userId', { status: 'running' });
+  for (const id of owners) await emailEngine.pauseAllForUser(id, 'Bulk email service is paused.');
+}

@@ -20,7 +20,7 @@ export function Logo({ light = false }) {
 }
 
 const points = [
-  'Every email carries an unsubscribe link, added for you.',
+  'Schedule WhatsApp messages for your preferred hours.',
   'Messages are paced to protect your number and your sender reputation.',
   'See who received what, then download the report.',
 ];
@@ -29,12 +29,12 @@ const points = [
 function Route() {
   const stops = [
     { y: 18, label: 'WhatsApp', color: '#3ecf8e', live: true },
-    { y: 62, label: 'Email', color: '#8ea2ff', live: true },
+    { y: 62, label: 'Email (paused)', color: '#8ea2ff', live: false },
     { y: 106, label: 'Instagram', color: '#e275a8', live: false },
     { y: 150, label: 'Facebook Messenger', color: '#5cb6ee', live: false },
   ];
   return (
-    <svg viewBox="0 0 340 168" className="w-full max-w-[21rem]" role="img" aria-label="WhatsApp and email are available now. Instagram and Facebook Messenger are planned.">
+    <svg viewBox="0 0 340 168" className="w-full max-w-[21rem]" role="img" aria-label="WhatsApp is available now. Bulk email is paused. Instagram and Facebook Messenger are planned.">
       <rect x="0" y="62" width="74" height="44" rx="12" fill="#ffffff" fillOpacity="0.1" />
       <text x="37" y="89" textAnchor="middle" fill="#fff" fontSize="13" fontWeight="600" fontFamily="Bricolage Grotesque, Figtree, sans-serif">Your list</text>
       {stops.map((s) => (
@@ -57,7 +57,7 @@ export default function AuthShell({ title, subtitle, children, footer }) {
           <Logo light />
         </Link>
         <div className="max-w-md">
-          <p className="font-display text-4xl font-semibold leading-[1.1] text-white">Bulk WhatsApp and email, for people who asked to hear from you.</p>
+          <p className="font-display text-4xl font-semibold leading-[1.1] text-white">Bulk WhatsApp campaigns for people who asked to hear from you.</p>
           <ul className="mt-8 space-y-4 text-[0.95rem] leading-relaxed text-stone-300">
             {points.map((p) => (
               <li key={p} className="flex gap-3">

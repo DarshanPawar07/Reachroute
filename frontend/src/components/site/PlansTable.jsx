@@ -42,7 +42,7 @@ export function PlanCards() {
 export function CompareTable() {
   return (
     <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white">
-      <table className="w-full min-w-[40rem] border-collapse text-left text-[0.95rem]">
+      <table className="compare-table w-full min-w-[40rem] border-collapse text-left text-[0.95rem]">
         <caption className="sr-only">What each Reachroute plan allows</caption>
         <thead>
           <tr className="border-b border-stone-200 bg-stone-50">
@@ -57,7 +57,7 @@ export function CompareTable() {
             <tr key={r.key} className="border-b border-stone-100 last:border-0">
               <th scope="row" className="px-5 py-3.5 font-medium text-stone-700">{r.label}</th>
               {PLANS.map((p) => (
-                <td key={p.key} className="px-5 py-3.5 tabular-nums text-stone-800">{p.limits ? p.limits[r.key] : 'Set for you'}</td>
+                <td key={p.key} data-label={p.name} className="px-5 py-3.5 tabular-nums text-stone-800">{p.limits ? p.limits[r.key] : 'Set for you'}</td>
               ))}
             </tr>
           ))}

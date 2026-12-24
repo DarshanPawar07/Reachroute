@@ -26,8 +26,8 @@ export const DEFAULT_PLANS = [
     name: 'Pro',
     tagline: 'For a business that messages its customers every week.',
     sortOrder: 20,
-    priceMonthly: 699,
-    priceYearly: 6990,
+    priceMonthly: 399,
+    priceYearly: 3990,
     limits: {
       waDailyCap: 200, waHourlyCap: 40, emailDailyCap: 400, monthlyCap: 5000,
       maxActiveCampaigns: 3, waMaxUpload: 200, emailMaxUpload: 500,
@@ -40,8 +40,8 @@ export const DEFAULT_PLANS = [
     name: 'Premium',
     tagline: 'For teams that send every day.',
     sortOrder: 30,
-    priceMonthly: 1499,
-    priceYearly: 14990,
+    priceMonthly: 799,
+    priceYearly: 7990,
     limits: {
       waDailyCap: 500, waHourlyCap: 60, emailDailyCap: 1000, monthlyCap: 20000,
       maxActiveCampaigns: 10, waMaxUpload: 500, emailMaxUpload: 2000,
@@ -52,10 +52,18 @@ export const DEFAULT_PLANS = [
 ];
 
 /** Create the starting plans that do not exist yet. Returns the keys that were created. */
-export async function ensureDefaultPlans() {
+export async function ensureDefaultPlans(planStore = Plan) {
   const made = [];
   for (const plan of DEFAULT_PLANS) {
-    const r = await Plan.updateOne({ key: plan.key }, { $setOnInsert: plan }, { upsert: true });
+    // Upgrade only the original price pair. Never rewrite custom rates or subscriptions.
+    const old = { pro: 699, premium: 1499 }[plan.key];
+    if (old) {
+      await planStore.updateOne(
+        { key: plan.key, v2PricingApplied: { $ne: true }, priceMonthly: old, priceYearly: old * 10 },
+        { $set: { priceMonthly: plan.priceMonthly, priceYearly: plan.priceYearly, v2PricingApplied: true } }
+      );
+    }
+    const r = await planStore.updateOne({ key: plan.key }, { $setOnInsert: { ...plan, v2PricingApplied: true } }, { upsert: true });
     if (r.upsertedCount) made.push(plan.key);
   }
   return made;

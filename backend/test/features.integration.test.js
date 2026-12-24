@@ -108,7 +108,7 @@ const startCampaign = (u, fields) =>
     form: formWith({ name: 'test campaign', subject: 'Hi', body: 'Hello {{name}}', consentConfirmed: 'true', ...fields }),
   });
 
-const freshCount = (listId) => ListContact.countDocuments({ listId, lastCampaignAt: null });
+const freshCount = (listId) => ListContact.countDocuments({ listId, lastCampaignAt: null, reservation: null });
 const emailsOf = async (campaignId) => (await EmailRecipient.find({ campaignId }).lean()).map((r) => r.email).sort();
 const T = { skip, timeout: 30_000 };
 
@@ -122,6 +122,34 @@ async function waitFor(check, ms = 3000) {
 }
 
 // ---------------------------------------------------------------- saved contact lists
+
+test('contact conversion previews only the selected rows and imports the same CSV into a list', T, async () => {
+  const u = await newUser();
+  const form = options => formWith({ kind: 'email', purpose: 'list', options: JSON.stringify(options) }, people(110));
+  const path = '/api/lists/import';
+  assert.equal((await call('POST', path, { form: form({}) })).status, 401);
+  const inspect = await call('POST', path, { token: u.token, form: form({}) });
+  assert.equal(inspect.status, 200, say(inspect));
+  assert.equal(inspect.body.destination, 1);
+  const options = { mapping: { name: 0, destination: 1 }, mode: 'range', start: 45, end: 105 };
+  const converted = await call('POST', path, { token: u.token, form: form(options) });
+  assert.equal(converted.status, 200, say(converted));
+  assert.equal(converted.body.total, 61);
+  assert.equal(await ContactList.countDocuments({ userId: u.id }), 0);
+  const fd = formWith({ kind: 'email', name: 'Selected customers' });
+  fd.append('file', new Blob([converted.body.csv]), 'selected.csv');
+  const saved = await call('POST', '/api/lists', { token: u.token, form: fd });
+  assert.equal(saved.status, 201, say(saved));
+  assert.equal(saved.body.summary.added, 61);
+  const values = await ListContact.distinct('value', { userId: u.id });
+  assert.deepEqual(new Set(values), new Set(people(61, 43).map(s => s.split(',')[1])));
+
+  const send = formWith({ name: 'Selected rows', subject: 'Hello', body: 'Hi {{name}}', consentConfirmed: 'true' });
+  send.append('file', new Blob([converted.body.csv]), 'selected.csv');
+  const campaign = await call('POST', '/api/email/campaigns', { token: u.token, form: send });
+  assert.equal(campaign.status, 201, say(campaign));
+  assert.deepEqual(await emailsOf(campaign.body.campaign._id), values.sort());
+});
 
 test('lists: create, show, rename, and refuse duplicates or bad input', T, async () => {
   const u = await newUser();
@@ -201,6 +229,18 @@ test('lists: one user can never see or change another user\'s list', T, async ()
 test('campaign from a list: takes the next people not messaged yet, then says when everyone was messaged', T, async () => {
   const u = await newUser();
   const list = await makeList(u, 'Five', 5);
+  const preview = await call('POST', '/api/email/campaigns/preview', { token: u.token, json: { subject: 'Hi {{first_name}}', body: 'Hello {{city}}' } });
+  assert.equal(preview.body.subject, 'Hi Alex');
+  assert.match(preview.body.text, /Hello Mumbai/);
+  assert.equal(await EmailCampaign.countDocuments({ userId: u.id }), 0);
+  const input = { listId: list.id, limit: '2', submissionId: 'same-submission-123' };
+  const first = await startCampaign(u, input);
+  assert.equal(first.status, 201, say(first));
+  const replay = await startCampaign(u, input);
+  assert.equal(replay.body.campaign._id, first.body.campaign._id);
+  assert.equal(await freshCount(list.id), 3);
+  await call('POST', '/api/email/campaigns/' + first.body.campaign._id + '/cancel', { token: u.token });
+  assert.equal(await freshCount(list.id), 5);
 
   const seen = new Set();
   const take = async (fields, expected) => {
@@ -257,6 +297,7 @@ test('a campaign that cannot be created gives its people back; reset and "everyo
   assert.equal(res.status, 201, say(res));
   assert.equal(await freshCount(list.id), 2);
 
+  await deliverMock(u, res.body.campaign._id, 'sent');
   res = await call('POST', `/api/lists/${list.id}/reset`, { token: u.token });
   assert.equal(res.body.reset, 2);
   assert.equal(await freshCount(list.id), 4);
@@ -396,5 +437,148 @@ test('engine events: "completed" is announced once with the totals, "paused" onl
     engineEvents.off('completed', onCompleted);
     engineEvents.off('paused', onPaused);
     await Promise.all([Recipient.deleteMany({ userId }), Campaign.deleteMany({ userId })]);
+  }
+});
+
+const campaignAction = (u, id, action, json = {}) =>
+  call('POST', '/api/email/campaigns/' + id + '/' + action, { token: u.token, json });
+
+async function deliverMock(u, campaignId, outcome) {
+  const { emailChannel } = await import('../src/engine/channels.js');
+  const engine = createEngine({ ...emailChannel, ownedUserIds: () => [String(u.id)],
+    limits: { ...emailChannel.limits, minDelay: 0, maxDelay: 0 },
+    deliver: async () => ({ outcome, error: 'mock failure' }) });
+  await EmailRecipient.updateMany({ campaignId }, { scheduledFor: new Date(0) });
+  await engine.tick();
+  await engine.stop();
+  assert.equal((await EmailCampaign.findById(campaignId)).status, 'completed');
+}
+
+test('release 1: clearing history preserves queued reservations', T, async () => {
+  const u = await newUser();
+  const { id: listId } = await makeList(u, 'Reset busy', 1);
+  const first = await startCampaign(u, { listId });
+  assert.equal(first.status, 201);
+  await call('POST', '/api/lists/' + listId + '/reset', { token: u.token });
+  assert.equal((await startCampaign(u, { listId })).status, 400);
+  assert.equal(await EmailRecipient.countDocuments({ userId: u.id }), 1);
+  await campaignAction(u, first.body.campaign._id, 'cancel');
+  assert.equal(await freshCount(listId), 1);
+});
+
+test('release 2: a resend reserves its original list contact and records successful delivery', T, async () => {
+  const u = await newUser();
+  const { id: listId } = await makeList(u, 'Resend', 1);
+  const first = await startCampaign(u, { listId });
+  const id = first.body.campaign._id;
+  await campaignAction(u, id, 'cancel');
+  const resent = await campaignAction(u, id, 'resend', { who: 'unsent' });
+  assert.equal(resent.status, 201, say(resent));
+  assert.equal(await freshCount(listId), 0);
+  assert.equal((await startCampaign(u, { listId })).status, 400);
+  assert.equal((await campaignAction(u, id, 'resend', { who: 'unsent' })).status, 409);
+  await deliverMock(u, resent.body.campaign._id, 'sent');
+  const contact = await ListContact.findOne({ listId });
+  assert.ok(contact.lastCampaignAt);
+  assert.ok(!contact.reservation);
+  assert.equal((await startCampaign(u, { listId })).status, 400);
+});
+
+test('release 6: retry permits earlier history but rejects an intervening send', T, async () => {
+  const u = await newUser();
+  const { id: listId } = await makeList(u, 'History', 1);
+  await ListContact.updateOne({ listId }, { lastCampaignAt: new Date(Date.now() - 86400000) });
+  const repeat = () => startCampaign(u, { listId, onlyNew: 'false' });
+  const id = (await repeat()).body.campaign._id;
+  await deliverMock(u, id, 'failed');
+  assert.equal((await campaignAction(u, id, 'retry')).status, 200);
+  await deliverMock(u, id, 'failed');
+  const other = (await repeat()).body.campaign._id;
+  assert.equal((await campaignAction(u, id, 'retry')).status, 409);
+  await deliverMock(u, other, 'sent');
+  assert.equal((await campaignAction(u, id, 'retry')).status, 409);
+});
+
+test('release 7: the same submission ID cannot silently accept changed content', T, async () => {
+  const u = await newUser();
+  const { id: listId } = await makeList(u, 'Identity', 2);
+  const fields = { listId, submissionId: 'repeat-intent-123456', subject: 'First', limit: '1' };
+  const first = await startCampaign(u, fields);
+  assert.equal(first.status, 201);
+  const same = await startCampaign(u, fields);
+  assert.equal(same.body.campaign._id, first.body.campaign._id);
+  assert.equal((await startCampaign(u, { ...fields, subject: 'Changed' })).status, 409);
+  assert.equal(await EmailCampaign.countDocuments({ userId: u.id }), 1);
+  assert.equal(await freshCount(listId), 1);
+});
+
+test('release 7: changing file contents under the same filename is a conflict', T, async () => {
+  const u = await newUser();
+  const fields = { name: 'upload', subject: 'same', body: 'Hi', consentConfirmed: 'true', submissionId: 'same-file-test-123456' };
+  const send = offset => call('POST', '/api/email/campaigns', { token: u.token, form: formWith(fields, people(1, offset)) });
+  const first = await send(0);
+  assert.equal(first.status, 201, say(first));
+  assert.equal((await send(0)).body.campaign._id, first.body.campaign._id);
+  assert.equal((await send(1)).status, 409);
+  assert.equal(await EmailRecipient.countDocuments({ userId: u.id }), 1);
+});
+
+test('release 6: a paused campaign can retry a recipient it still reserves', T, async () => {
+  const u = await newUser();
+  const { id: listId } = await makeList(u, 'Paused retry', 2);
+  const created = await startCampaign(u, { listId });
+  const campaignId = created.body.campaign._id;
+  await campaignAction(u, campaignId, 'pause');
+  await EmailRecipient.updateOne({ campaignId }, { status: 'failed', error: 'temporary failure' });
+  const retry = await campaignAction(u, campaignId, 'retry');
+  assert.equal(retry.status, 200, say(retry));
+  assert.equal(await EmailRecipient.countDocuments({ campaignId, status: 'pending' }), 2);
+  assert.equal(await freshCount(listId), 0);
+});
+
+test('v2 pauses queued email, blocks send actions and preserves history and cancellation', T, async () => {
+  const u = await newUser();
+  const path = '/api/email/campaigns';
+  const form = formWith({ name: 'queued', subject: 'test', body: 'Hi', consentConfirmed: 'true' }, people(1));
+  const result = await call('POST', path, { token: u.token, form });
+  assert.equal(result.status, 201, say(result));
+  const id = result.body.campaign._id;
+  const { pauseEmailCampaigns, emailEngine } = await import('../src/engine/channels.js');
+  const previous = config.bulkEmailEnabled;
+  config.bulkEmailEnabled = false;
+  try {
+    for (const suffix of ['', '/test', '/' + id + '/resume', '/' + id + '/retry', '/' + id + '/resend', '/' + id + '/schedule']) {
+      const r = await call(suffix.endsWith('/schedule') ? 'PATCH' : 'POST', path + suffix, u);
+      assert.equal(r.status, 403, suffix);
+    }
+    await emailEngine.tick();
+    await pauseEmailCampaigns();
+    assert.equal((await EmailCampaign.findById(id)).status, 'paused');
+    assert.equal((await EmailRecipient.findOne({ campaignId: id })).scheduledFor, null);
+    assert.equal((await call('GET', path, u)).status, 200);
+    assert.equal((await call('POST', path + '/' + id + '/cancel', u)).status, 200);
+  } finally {
+    config.bulkEmailEnabled = previous;
+  }
+});
+
+test('v2 prices migrate the old pair once and preserve custom pricing', T, async () => {
+  const { ensureDefaultPlans, DEFAULT_PLANS } = await import('../src/plans/defaults.js');
+  const { Plan } = models;
+  assert.deepEqual(DEFAULT_PLANS.map(p => [p.priceMonthly, p.priceYearly]), [[0, 0], [399, 3990], [799, 7990]]);
+  // Use a dedicated collection for this test so existing seeded plans stay intact.
+  const isolated = mongoose.model('PricingTest', Plan.schema);
+  try {
+    await isolated.deleteMany({});
+    await isolated.create([{ key: 'pro', name: 'Pro', priceMonthly: 699, priceYearly: 6990 },
+      { key: 'premium', name: 'Custom', priceMonthly: 1499, priceYearly: 10000 }]);
+    await ensureDefaultPlans(isolated);
+    assert.equal((await isolated.findOne({ key: 'pro' })).priceMonthly, 399);
+    assert.equal((await isolated.findOne({ key: 'premium' })).priceYearly, 10000);
+    await isolated.updateOne({ key: 'pro' }, { priceMonthly: 699, priceYearly: 6990 });
+    await ensureDefaultPlans(isolated);
+    assert.equal((await isolated.findOne({ key: 'pro' })).priceMonthly, 699);
+  } finally {
+    await isolated.deleteMany({});
   }
 });

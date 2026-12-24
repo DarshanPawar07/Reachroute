@@ -18,11 +18,10 @@ export default function AllowanceBanner({ channel }) {
   }, []);
   if (!quota) return null;
 
-  const { whatsapp, email } = quota.lifetime;
+  const { whatsapp } = quota.lifetime;
   const month = quota.month;
   const items = [];
   if (whatsapp.cap > 0) items.push({ key: 'whatsapp', label: 'WhatsApp messages', ...whatsapp });
-  if (email.cap > 0) items.push({ key: 'email', label: 'emails', ...email });
   const shown = channel ? items.filter((i) => i.key === channel) : items;
 
   let tone = 'info';

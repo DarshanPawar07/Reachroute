@@ -2,7 +2,7 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import { isGstin } from '../billing/invoice.js';
 import { fromReq, record } from '../audit/audit.js';
-import { applyRemote, endSubscription, handleWebhookEvent, settlePayment } from '../billing/service.js';
+import { confirmCheckout, endSubscription, handleWebhookEvent } from '../billing/service.js';
 import { cancelSubscription, createSubscription, ensureRazorpayPlan, fetchSubscription, razorpayEnabled, toPaise, verifyPaymentSignature, verifyWebhookSignature } from '../billing/razorpay.js';
 import { config } from '../config.js';
 import crypto from 'node:crypto';
@@ -17,6 +17,7 @@ const LIVE = ['authenticated', 'active', 'pending', 'halted'];
 const INTERVALS = ['month', 'year'];
 
 const publicPlan = (p) => ({
+  bulkEmailEnabled: config.bulkEmailEnabled,
   key: p.key,
   name: p.name,
   tagline: p.tagline || '',
@@ -79,11 +80,9 @@ export function billingRouter() {
     if (!verifyPaymentSignature({ paymentId: b.razorpay_payment_id, subscriptionId: b.razorpay_subscription_id, signature: b.razorpay_signature })) throw bad('The payment could not be confirmed. If money was taken, it will be matched automatically within a few minutes.', 400);
     const sub = await Subscription.findOne({ razorpaySubscriptionId: b.razorpay_subscription_id, userId: req.userId });
     if (!sub) throw bad('Subscription not found', 404);
-    applyRemote(sub, await fetchSubscription(sub.razorpaySubscriptionId), { paid: true });
-    sub.lastPaymentId = String(b.razorpay_payment_id);
-    sub.endedAt = null;
-    await sub.save();
-    await settlePayment(sub, { paymentId: String(b.razorpay_payment_id) });
+    const remote = await fetchSubscription(sub.razorpaySubscriptionId);
+    const confirmed = await confirmCheckout(sub._id, req.userId, remote, String(b.razorpay_payment_id));
+    if (!confirmed) throw bad('This payment needs review. Check your current plan before paying again.', 409);
     await record({ ...fromReq(req), action: 'billing.subscribed', detail: `${sub.planKey} ${sub.interval}` });
     res.json(await status(req.userId));
   });
@@ -145,7 +144,7 @@ export function billingRouter() {
     if (!(rupees >= 1)) throw bad('That plan cannot be bought online.');
     // one open request at a time: asking again replaces the old one
     await PaymentRequest.updateMany({ userId: req.userId, status: 'pending' }, { $set: { status: 'cancelled' } });
-    if (await PaymentRequest.exists({ userId: req.userId, status: 'submitted' })) throw bad('You already have a payment waiting to be confirmed. We will confirm it soon.', 409);
+    if (await PaymentRequest.exists({ userId: req.userId, status: { $in: ['submitted', 'processing'] } })) throw bad('You already have a payment waiting to be confirmed. We will confirm it soon.', 409);
     let created;
     for (let i = 0; i < 5 && !created; i++) {
       try {
@@ -164,7 +163,7 @@ export function billingRouter() {
     if (!mongoose.isValidObjectId(req.params.id)) throw bad('Not found', 404);
     const utr = String(req.body?.utr ?? '').replace(/\s+/g, '');
     if (!/^\d{12}$/.test(utr)) throw bad('The UPI transaction id has 12 digits. Find it in your UPI app under the payment details.');
-    if (await PaymentRequest.exists({ utr, status: { $in: ['submitted', 'confirmed'] } })) throw bad('That transaction id was already used for a payment.', 409);
+    if (await PaymentRequest.exists({ utr, status: { $in: ['submitted', 'processing', 'confirmed'] } })) throw bad('That transaction id was already used for a payment.', 409);
     const r = await PaymentRequest.findOneAndUpdate({ _id: req.params.id, userId: req.userId, status: 'pending' }, { $set: { status: 'submitted', utr, submittedAt: new Date() } }, { returnDocument: 'after' }).lean();
     if (!r) throw bad('This request is no longer open. Start a new one.', 404);
     await record({ ...fromReq(req), action: 'billing.upi_paid', detail: `${r.reference} utr ${utr}` });

@@ -1,4 +1,6 @@
+import { reserveAgain } from './listReservations.js';
 import { EventEmitter } from 'node:events';
+import { Lock, ListContact, Campaign as WhatsAppCampaign, EmailCampaign } from '../models.js';
 import mongoose from 'mongoose';
 import { config } from '../config.js';
 import { assignVariants } from '../utils/ab.js';
@@ -6,7 +8,7 @@ import { bad } from '../utils/http.js';
 import { logger } from '../utils/logger.js';
 import { withLock } from '../utils/mutex.js';
 import { nextSlotAt, planTimes } from './schedule.js';
-import { isOpen, windowOf } from './window.js';
+import { isOpen, nextOpen, windowOf } from './window.js';
 
 const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
 const oid = (id) => new mongoose.Types.ObjectId(String(id));
@@ -52,7 +54,7 @@ export function createEngine(channel) {
   const quotaRoom = channel.quotaRoom || (async () => Infinity);
   const limitsFor = channel.limitsFor || (async () => ({ dailyCap: limits.dailyCap, hourlyCap: limits.hourlyCap, maxActive: config.maxActiveCampaigns }));
   const gap = () => rand(limits.minDelay, limits.maxDelay) * 1000;
-  const lockKey = (userId) => `schedule:${name}:${userId}`;
+  const lockKey = (userId) => `schedule:${userId}`;
 
   let inFlight = 0;
   let ticking = false;
@@ -83,6 +85,7 @@ export function createEngine(channel) {
     const done = await Campaign.findOneAndUpdate({ _id: campaignId, status: 'running' }, { $set: { status: 'completed', finishedAt: new Date() } }, { returnDocument: 'after' });
     if (!done) return;
     const by = await recount(campaignId);
+    if (done.listClaim) await releaseUnused(campaignId);
     engineEvents.emit('completed', {
       channel: name, userId: String(done.userId), campaignId: String(done._id), campaignName: done.name,
       total: done.total, sent: by.sent || 0, failed: by.failed || 0, skipped: by.skipped || 0,
@@ -109,13 +112,14 @@ export function createEngine(channel) {
 
   /**
    * How much of the daily limit is taken in the 24 hours around `atMs` (default: now): messages sent in the last 24h,
-   * the ones being sent, and the ones still waiting that are scheduled within a day either side of `atMs` (or not scheduled yet).
+   * the ones being sent, and waiting recipients in that interval. Include overdue work for today's allowance.
    * A campaign scheduled for next week therefore does not use up today's limit, but two campaigns that would send
    * on the same day share it. `exceptCampaign` leaves one campaign's own waiting messages out.
    */
   async function usedInDay(userId, atMs = Date.now(), { exceptCampaign = null } = {}) {
     const from = new Date(atMs - DAY_MS);
     const to = new Date(atMs + DAY_MS);
+    const scheduled = from.getTime() > Date.now() ? { $gte: from, $lte: to } : { $lte: to };
     const other = exceptCampaign ? { campaignId: { $ne: exceptCampaign } } : {};
     return Recipient.countDocuments({
       userId,
@@ -124,7 +128,7 @@ export function createEngine(channel) {
         { status: 'sent', sentAt: { $gte: from } },
         { status: 'sending' },
         { status: 'pending', scheduledFor: null },
-        { status: 'pending', scheduledFor: { $gte: from, $lte: to } },
+        { status: 'pending', scheduledFor: scheduled },
       ],
     });
   }
@@ -205,7 +209,7 @@ export function createEngine(channel) {
       try {
         // An email campaign with two subject lines: decide now who gets which, so a retry or a resume sends the same one.
         const variants = campaign.subjectB ? assignVariants(contacts.length, campaign.splitB) : null;
-        const rows = contacts.map((c, i) => ({ campaignId: campaign._id, userId, name: c.name, [contactField]: c[contactField], ...(c.fields ? { fields: c.fields } : {}), ...(variants ? { variant: variants[i] } : {}) }));
+        const rows = contacts.map((c, i) => ({ campaignId: campaign._id, userId, name: c.name, listContactId: c.listContactId, listVersion: c.listVersion, [contactField]: c[contactField], ...(c.fields ? { fields: c.fields } : {}), ...(variants ? { variant: variants[i] } : {}) }));
         const inserted = await Recipient.insertMany(rows);
         await schedule(userId, inserted.map((r) => r._id), planFor(campaign));
         return await Campaign.findByIdAndUpdate(campaign._id, { status: 'running' }, { returnDocument: 'after' });
@@ -240,11 +244,30 @@ export function createEngine(channel) {
     });
   }
 
-  async function cancel(userId, id) {
+  async function skipCancelled(id) {
+    await Recipient.updateMany({ campaignId: id, status: 'pending' }, { $set: { status: 'skipped', error: 'cancelled', scheduledFor: null } });
+    await recount(id);
+    await releaseUnused(id);
+  }
+
+  async function releaseUnused(id) {
+    const campaign = await Campaign.findById(id).select('listClaim').lean();
+    if (!campaign?.listClaim) return;
+    const keep = await Recipient.distinct('listContactId', { campaignId: id, $or: [
+      { status: { $in: ['sent', 'sending', 'pending'] } }, { ambiguous: true }
+    ] });
+    await ListContact.updateMany({ reservation: campaign.listClaim, _id: { $nin: keep } },
+      { $unset: { reservation: 1 } });
+  }
+
+  function cancel(userId, id) {
+    return withLock(lockKey(userId), () => cancelLocked(userId, id));
+  }
+
+  async function cancelLocked(userId, id) {
     const c = await Campaign.findOneAndUpdate({ _id: id, userId, status: { $in: ['running', 'paused'] } }, { status: 'cancelled', pauseReason: null, finishedAt: new Date() }, { returnDocument: 'after' });
     if (!c) throw bad('No active campaign with that id', 404);
-    await Recipient.updateMany({ campaignId: c._id, status: 'pending' }, { $set: { status: 'skipped', error: 'cancelled', scheduledFor: null } });
-    await recount(c._id);
+    await skipCancelled(c._id);
     return Campaign.findById(c._id);
   }
 
@@ -287,18 +310,28 @@ export function createEngine(channel) {
       if (!c || !['running', 'paused', 'completed'].includes(c.status)) throw bad('This campaign cannot be retried', 404);
 
       const filter = { campaignId: c._id, status: 'failed', ...(includeAmbiguous ? {} : { ambiguous: { $ne: true } }) };
-      const failed = await Recipient.find(filter).select('_id').lean();
+      const failed = await Recipient.find(filter).select(`_id listContactId listVersion ambiguous ${contactField}`).lean();
       if (!failed.length) throw bad('There are no failed messages to retry', 400);
 
       const used = await usedInDay(userId);
       const own = await limitsFor(userId);
       const dailyCap = own.dailyCap;
+      if (c.status === 'completed' && await Campaign.countDocuments({ userId, status: { $in: ['preparing', 'running', 'paused'] } }) >= own.maxActive) {
+        throw bad('Finish or cancel an active campaign before retrying this one.', 429);
+      }
       if (used + failed.length > dailyCap) throw bad(`Retrying ${failed.length} would pass your daily limit of ${dailyCap}.${warmupNote(own)}`, 429);
 
       await checkQuota(userId, failed.length);
 
+      const rollback = c.listClaim && await reserveAgain({ userId, rows: failed, contactField,
+        claim: c.listClaim, previousClaim: c.listClaim, createdAt: c.createdAt });
       const ids = failed.map((f) => f._id);
-      await Recipient.updateMany({ _id: { $in: ids } }, { $set: { status: 'pending', error: null, ambiguous: false, scheduledFor: null, deferCount: 0 } });
+      try {
+        await Recipient.updateMany({ _id: { $in: ids }, status: 'failed' }, { $set: { status: 'pending', error: null, ambiguous: false, scheduledFor: null, deferCount: 0 } });
+      } catch (err) {
+        await rollback?.();
+        throw err;
+      }
       if (c.status === 'completed') await Campaign.updateOne({ _id: c._id }, { status: 'running', consecutiveFailures: 0, finishedAt: null });
       if (c.status !== 'paused') await schedule(userId, ids, planFor(c)); // a paused campaign is scheduled when it is resumed
       await recount(c._id);
@@ -324,6 +357,7 @@ export function createEngine(channel) {
     const updated = await Campaign.findOneAndUpdate({ _id: campaign._id }, { $inc: { failedCount: 1, consecutiveFailures: 1 } }, { returnDocument: 'after' });
     // Several failures in a row usually means a bad list, a blocked sender or a dropped login: stop and let the user look.
     if (updated && updated.consecutiveFailures >= config.maxConsecutiveFailures) {
+      if (!await Recipient.exists({ campaignId: campaign._id, status: 'pending' })) return;
       await autoPause(campaign._id, `Paused after ${updated.consecutiveFailures} failures in a row. Check the failed rows, then resume.`);
     }
   }
@@ -336,6 +370,8 @@ export function createEngine(channel) {
         if (u.modifiedCount) {
           await Campaign.updateOne({ _id: campaign._id }, { $inc: { sentCount: 1 }, $set: { consecutiveFailures: 0 } });
           await countSent(r.userId);
+          if (r.listContactId) await ListContact.updateOne({ _id: r.listContactId, value: r[contactField], reservation: campaign.listClaim },
+            { $set: { lastCampaignAt: new Date() }, $inc: { deliveryVersion: 1 }, $unset: { reservation: 1 } });
         }
         return;
       }
@@ -366,7 +402,11 @@ export function createEngine(channel) {
           await autoPause(campaign._id, res.pause);
           return;
         }
-        return markFailed(campaign, r, res.error, Boolean(res.ambiguous));
+        await markFailed(campaign, r, res.error, Boolean(res.ambiguous));
+        if (res.pauseAfterFailure && await Recipient.exists({ campaignId: campaign._id, status: 'pending' })) {
+          await autoPause(campaign._id, res.pauseAfterFailure);
+        }
+        return;
       }
     }
   }
@@ -376,10 +416,14 @@ export function createEngine(channel) {
     if (!campaign) return;
     if (campaign.status === 'cancelled') {
       const u = await Recipient.updateOne({ _id: r._id, status: 'sending' }, { $set: { status: 'skipped', error: 'cancelled', scheduledFor: null, claimedAt: null, claimedBy: null } });
-      if (u.modifiedCount) await Campaign.updateOne({ _id: campaign._id }, { $inc: { skippedCount: 1 } });
+      if (u.modifiedCount) await skipCancelled(campaign._id);
       return;
     }
-    if (campaign.status !== 'running') return release(r); // paused after we claimed it: give it back
+    if (campaign.status !== 'running') {
+      await release(r);
+      if (await Campaign.exists({ _id: campaign._id, status: 'cancelled' })) await skipCancelled(campaign._id);
+      return;
+    } // paused after we claimed it: give it back
 
     let result;
     try {
@@ -393,44 +437,62 @@ export function createEngine(channel) {
       }
     }
     await applyResult(campaign, r, result);
+    if ((result.outcome === 'defer' || result.pause || (campaign.listClaim && result.outcome !== 'sent')) && await Campaign.exists({ _id: campaign._id, status: 'cancelled' })) {
+      await skipCancelled(campaign._id);
+    }
     await finishIfDone(campaign._id);
   }
 
-  /** How many messages each of these users has sent in the last hour, plus the ones being sent right now. */
-  async function hourlyUsage(userIds) {
-    if (!userIds.length) return new Map();
-    const since = new Date(Date.now() - HOUR_MS);
-    const rows = await Recipient.aggregate([
-      { $match: { userId: { $in: userIds.map(oid) }, $or: [{ status: 'sent', sentAt: { $gte: since } }, { status: 'sending' }] } },
-      { $group: { _id: '$userId', n: { $sum: 1 } } },
-    ]);
-    return new Map(rows.map((r) => [String(r._id), r.n]));
-  }
-
-  /** Reschedule rows of accounts that reached the hourly cap to when a slot frees up, one gap apart. */
-  async function holdBack(held) {
-    const now = Date.now();
-    const ops = [];
-    for (const [userId, ids] of held) {
-      const { hourlyCap } = await limitsFor(userId);
-      const recent = await Recipient.find({ userId: oid(userId), status: 'sent', sentAt: { $gte: new Date(now - HOUR_MS) } })
-        .sort({ sentAt: -1 })
-        .limit(hourlyCap)
-        .select('sentAt')
-        .lean();
-      const free = nextSlotAt({ sentAtDesc: recent.map((r) => r.sentAt.getTime()), cap: hourlyCap, now });
-      // free === 0 means only messages being sent right now fill the hour: look again shortly.
-      let t = (free || now + 30_000) + rand(1, 5) * 1000;
-      for (const id of ids) {
-        ops.push({ updateOne: { filter: { _id: id, status: 'pending' }, update: { $set: { scheduledFor: new Date(t) } } } });
-        t += gap();
+  // Count in-flight work before sent rows. A delivery finishing between reads can
+  // temporarily use two slots, but it cannot disappear from both counts.
+  async function dispatchBatch(who, rows, windows, now) {
+    const { dailyCap, hourlyCap } = await limitsFor(who);
+    const sending = await Recipient.countDocuments({ userId: who, status: 'sending' });
+    // Wait for a provider response before starting another send on this socket.
+    if (name === 'whatsapp' && sending) return;
+    const since = new Date(now.getTime() - DAY_MS);
+    const recent = await Recipient.find({ userId: who, status: 'sent', sentAt: { $gt: since } })
+      .sort({ sentAt: -1 }).limit(Math.max(dailyCap, hourlyCap || 0)).select('sentAt -_id').lean();
+    const times = recent.map(row => row.sentAt.getTime());
+    let room = dailyCap - sending - times.length;
+    if (hourlyCap) room = Math.min(room, hourlyCap - sending - times.filter(t => t > now.getTime() - HOUR_MS).length);
+    const nextSlot = (cap, windowMs) => cap ? nextSlotAt({ sentAtDesc: times, cap, now: now.getTime(), windowMs }) : 0;
+    const free = Math.max(nextSlot(dailyCap, DAY_MS), nextSlot(hourlyCap, HOUR_MS));
+    const key = 'dispatch:' + name + ':' + who;
+    let after = limits.maxDelay > 0 ? (await Lock.findById(key).lean())?.expiresAt?.getTime() || 0 : 0;
+    const held = [];
+    for (const d of rows) {
+      if (stopping || inFlight >= config.sendConcurrency) break;
+      const filter = { _id: d._id, status: 'pending', scheduledFor: { $lte: now } };
+      if (room <= 0) after = Math.max(after, free || now.getTime() + 30_000);
+      if (after > now.getTime()) {
+        const scheduledFor = new Date(nextOpen(after, windows.get(String(d.campaignId))));
+        held.push({ updateOne: { filter, update: { $set: { scheduledFor } } } });
+        after += gap();
+        continue;
       }
+      const delay = gap();
+      if (delay > 0) {
+        after = Date.now() + delay;
+        await Lock.updateOne({ _id: key }, { $set: { owner: config.instanceId, expiresAt: new Date(after) } }, { upsert: true });
+      }
+      const claimed = await Recipient.findOneAndUpdate(filter,
+        { $set: { status: 'sending', claimedAt: new Date(), claimedBy: config.instanceId } },
+        { returnDocument: 'after' });
+      if (!claimed) continue;
+      room--;
+      inFlight++;
+      processOne(claimed)
+        .catch(err => log.error({ err, recipientId: String(claimed._id) }, 'processing failed'))
+        .finally(() => { inFlight--; });
+      if (name === 'whatsapp') break;
     }
-    if (ops.length) await Recipient.bulkWrite(ops, { ordered: false });
+    if (held.length) await Recipient.bulkWrite(held, { ordered: false });
   }
 
   /** One dispatcher pass: claim whatever is due (up to the free worker slots) and start sending it. */
   async function tick() {
+    if (name === 'email' && !config.bulkEmailEnabled) return;
     if (stopping || ticking || inFlight >= config.sendConcurrency) return;
     ticking = true;
     try {
@@ -461,38 +523,20 @@ export function createEngine(channel) {
         await rescheduleCampaign(id).catch((err) => log.error({ err, campaignId: id }, 'could not move a campaign to its next send window'));
       }
 
-      // Hourly cap: how much each account has already used of its rolling hour (each account has its own cap, from its plan).
-      const waiting = [...new Set(due.filter((d) => running.has(String(d.campaignId))).map((d) => String(d.userId)))];
-      const caps = new Map();
-      for (const who of waiting) caps.set(who, (await limitsFor(who)).hourlyCap || 0);
-      const capped = waiting.filter((who) => caps.get(who));
-      const used = capped.length ? await hourlyUsage(capped) : null;
-      const held = new Map(); // userId -> rows to push back because the account is at its cap
-
+      // Serialize the capacity check and claims across workers, but never hold
+      // this lock while waiting for a provider to finish delivering a message.
+      const windows = new Map(states.map(c => [String(c._id), windowOf(c)]));
+      const batches = new Map();
       for (const d of due) {
-        if (inFlight >= config.sendConcurrency) break;
         if (!running.has(String(d.campaignId)) || closed.has(String(d.campaignId))) continue;
         const who = String(d.userId);
-        if (used && caps.get(who) && (used.get(who) || 0) >= caps.get(who)) {
-          if (!held.has(who)) held.set(who, []);
-          held.get(who).push(d._id);
-          continue;
-        }
-        const claimed = await Recipient.findOneAndUpdate(
-          { _id: d._id, status: 'pending', scheduledFor: { $lte: new Date() } },
-          { $set: { status: 'sending', claimedAt: new Date(), claimedBy: config.instanceId } },
-          { returnDocument: 'after' }
-        );
-        if (!claimed) continue; // another instance got it first
-        if (used) used.set(who, (used.get(who) || 0) + 1);
-        inFlight += 1;
-        processOne(claimed)
-          .catch((err) => log.error({ err, recipientId: String(claimed._id) }, 'processing failed'))
-          .finally(() => {
-            inFlight -= 1;
-          });
+        if (!batches.has(who)) batches.set(who, []);
+        batches.get(who).push(d);
       }
-      if (held.size) await holdBack(held);
+      for (const [who, rows] of batches) {
+        if (stopping || inFlight >= config.sendConcurrency) break;
+        await withLock('claim:' + name + ':' + who, () => dispatchBatch(who, rows, windows, new Date()));
+      }
     } finally {
       ticking = false;
     }
@@ -522,6 +566,23 @@ export function createEngine(channel) {
       await Campaign.deleteOne({ _id: c._id, status: 'preparing' });
     }
 
+    // Repair cancellations that were interrupted before pending rows were reconciled.
+    const unfinished = await Recipient.distinct('campaignId', { status: 'pending', scheduledFor: null });
+    const cancelled = await Campaign.find({ _id: { $in: unfinished }, status: 'cancelled' }).select('_id').lean();
+    for (const c of cancelled) await skipCancelled(c._id);
+
+    // Clean up reservations left by a crash between list selection and campaign creation.
+    if (name === 'email') {
+      const cutoffId = mongoose.Types.ObjectId.createFromTime(Math.floor(Date.now() / 1000) - 900);
+      const claims = await ListContact.distinct('reservation', { reservation: { $lt: cutoffId } });
+      if (claims.length) {
+        const existing = await Promise.all([WhatsAppCampaign, EmailCampaign].map(model =>
+          model.distinct('listClaim', { listClaim: { $in: claims } })));
+        const live = new Set(existing.flat().map(String));
+        const orphaned = claims.filter(id => !live.has(String(id)));
+        if (orphaned.length) await ListContact.updateMany({ reservation: { $in: orphaned } }, { $unset: { reservation: 1 } });
+      }
+    }
     await repairUnscheduled();
   }
 
@@ -560,6 +621,7 @@ export function createEngine(channel) {
   }
 
   function start() {
+    if (name === 'email' && !config.bulkEmailEnabled) return;
     stopping = false;
     const every = (fn, ms, label) =>
       timers.push(setInterval(() => fn().catch((err) => log.error({ err }, `${label} failed`)), ms));
@@ -574,7 +636,7 @@ export function createEngine(channel) {
     stopping = true;
     timers.splice(0).forEach(clearInterval);
     const deadline = Date.now() + timeoutMs;
-    while (inFlight > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200));
+    while ((ticking || inFlight > 0) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200));
     if (inFlight > 0) log.warn({ inFlight }, 'stopped with sends still in progress; the reaper will mark them');
   }
 

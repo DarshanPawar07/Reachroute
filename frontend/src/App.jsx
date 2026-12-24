@@ -1,38 +1,40 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { api } from './api.js';
 import { AuthProvider, useAuth } from './auth.jsx';
 import ConfirmHost from './components/ConfirmDialog.jsx';
 import Layout from './components/Layout.jsx';
-import AuthCallback from './pages/AuthCallback.jsx';
-import Login from './pages/Login.jsx';
-import Dashboard from './pages/Dashboard.jsx';
-import WhatsAppHome from './pages/WhatsAppHome.jsx';
-import EmailHome from './pages/EmailHome.jsx';
-import EmailSettings from './pages/EmailSettings.jsx';
-import ComingSoon from './pages/ComingSoon.jsx';
-import Replies from './pages/Replies.jsx';
-import NewCampaign from './pages/NewCampaign.jsx';
-import CampaignDetail from './pages/CampaignDetail.jsx';
-import Lists from './pages/Lists.jsx';
-import ListDetail from './pages/ListDetail.jsx';
-import Usage from './pages/Usage.jsx';
-import Notifications from './pages/Notifications.jsx';
-import ForgotPassword from './pages/ForgotPassword.jsx';
-import ResetPassword from './pages/ResetPassword.jsx';
-import VerifyEmail from './pages/VerifyEmail.jsx';
-import Account from './pages/Account.jsx';
-import Billing from './pages/Billing.jsx';
-import Invoice from './pages/Invoice.jsx';
-import AdminBilling from './pages/admin/AdminBilling.jsx';
-import AdminAudit from './pages/admin/AdminAudit.jsx';
-import AdminOverview from './pages/admin/AdminOverview.jsx';
-import AdminPlans from './pages/admin/AdminPlans.jsx';
-import AdminUserDetail from './pages/admin/AdminUserDetail.jsx';
-import AdminUsers from './pages/admin/AdminUsers.jsx';
-import AdminMessages from './pages/admin/AdminMessages.jsx';
 import { applyHead } from './site/headClient.js';
 import { NotFound, PUBLIC_ROUTES, PublicLayout } from './site/routes.jsx';
+
+
+const AuthCallback = lazy(() => import('./pages/AuthCallback.jsx'));
+const Login = lazy(() => import('./pages/Login.jsx'));
+const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
+const WhatsAppHome = lazy(() => import('./pages/WhatsAppHome.jsx'));
+const EmailHome = lazy(() => import('./pages/EmailHome.jsx'));
+const EmailSettings = lazy(() => import('./pages/EmailSettings.jsx'));
+const ComingSoon = lazy(() => import('./pages/ComingSoon.jsx'));
+const Replies = lazy(() => import('./pages/Replies.jsx'));
+const NewCampaign = lazy(() => import('./pages/NewCampaign.jsx'));
+const CampaignDetail = lazy(() => import('./pages/CampaignDetail.jsx'));
+const Lists = lazy(() => import('./pages/Lists.jsx'));
+const ListDetail = lazy(() => import('./pages/ListDetail.jsx'));
+const Usage = lazy(() => import('./pages/Usage.jsx'));
+const Notifications = lazy(() => import('./pages/Notifications.jsx'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword.jsx'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword.jsx'));
+const VerifyEmail = lazy(() => import('./pages/VerifyEmail.jsx'));
+const Account = lazy(() => import('./pages/Account.jsx'));
+const Billing = lazy(() => import('./pages/Billing.jsx'));
+const Invoice = lazy(() => import('./pages/Invoice.jsx'));
+const AdminBilling = lazy(() => import('./pages/admin/AdminBilling.jsx'));
+const AdminAudit = lazy(() => import('./pages/admin/AdminAudit.jsx'));
+const AdminOverview = lazy(() => import('./pages/admin/AdminOverview.jsx'));
+const AdminPlans = lazy(() => import('./pages/admin/AdminPlans.jsx'));
+const AdminUserDetail = lazy(() => import('./pages/admin/AdminUserDetail.jsx'));
+const AdminUsers = lazy(() => import('./pages/admin/AdminUsers.jsx'));
+const AdminMessages = lazy(() => import('./pages/admin/AdminMessages.jsx'));
 
 function RequireAuth({ children }) {
   const { session } = useAuth();
@@ -65,6 +67,7 @@ export default function App() {
       <RouteHead />
       <ConfirmHost />
       <AuthProvider>
+        <Suspense fallback={<p role="status" className="p-6">Loading…</p>}>
         <Routes>
           <Route element={<PublicLayout />}>
             {PUBLIC_ROUTES.map((r) => (
@@ -95,7 +98,7 @@ export default function App() {
             <Route path="email" element={<EmailHome />} />
             <Route path="email/settings" element={<EmailSettings />} />
             <Route path="email/replies" element={<Replies kind="email" />} />
-            <Route path="email/new" element={<NewCampaign kind="email" />} />
+            <Route path="email/new" element={<Navigate to="/email" replace />} />
             <Route path="email/campaigns/:id" element={<CampaignDetail kind="email" />} />
 
             <Route path="instagram" element={<ComingSoon channel="instagram" />} />
@@ -120,6 +123,7 @@ export default function App() {
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>
+        </Suspense>
       </AuthProvider>
     </BrowserRouter>
   );

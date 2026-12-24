@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import zlib from 'node:zlib';
 import readline from 'node:readline';
 import mongoose from 'mongoose';
-import { Attachment, Lock } from '../models.js'; // importing the models registers every collection
+import { Lock } from '../models.js'; // importing the models registers every collection
 
 /**
  * Backups that need nothing installed: each collection is streamed into a gzip file of one JSON document per line
@@ -16,8 +16,7 @@ import { Attachment, Lock } from '../models.js'; // importing the models registe
  *
  * A backup folder looks like  backups/20261021-134500Z/  with  <collection>.ndjson.gz  and  manifest.json.
  * It is written as "<name>.partial" and renamed only when complete, so a crashed backup is never mistaken for a good one.
- * Collections are read one after another, not in one snapshot: a message sent during the backup can appear in one file
- * and not another. Restoring is safe, but run it while nothing is sending when you can.
+ * Replica sets use one snapshot. Stop writers for a consistent standalone backup.
  */
 
 const EJSON = mongoose.mongo.BSON?.EJSON ?? (await import('bson')).EJSON;
@@ -27,25 +26,24 @@ const FOLDER = /^\d{8}-\d{6}Z$/;
 const NAME = /^[A-Za-z0-9_.-]{1,100}$/;
 const STALE_PARTIAL_MS = 24 * 60 * 60_000;
 const RESTORE_BATCH = 500;
-// Short-lived locks (nothing worth keeping) and the attachment records: the files themselves live in GridFS and are not part of
-// a backup (they can be large and can be uploaded again), so keeping only their records would list files that no longer exist.
-const EXCLUDED = new Set([Lock.collection.name, Attachment.collection.name]);
+// GridFS stores file metadata and binary chunks in separate collections.
+const EXCLUDED = new Set([Lock.collection.name]);
 
 const fail = (message) => Object.assign(new Error(message), { backup: true });
 
 /** Every collection the app uses (except locks). */
-export const defaultCollections = () => [...new Set(Object.values(mongoose.models).map((m) => m.collection.name))].filter((n) => !EXCLUDED.has(n)).sort();
+export const defaultCollections = () => [...new Set([...Object.values(mongoose.models).map((m) => m.collection.name), 'attachments.files', 'attachments.chunks'])].filter((n) => !EXCLUDED.has(n)).sort();
 
 const folderName = (date) => date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z').replace('T', '-');
 
 // ---------------------------------------------------------------- writing
 
-async function dumpCollection(db, name, file) {
+async function dumpCollection(db, name, file, session) {
   const hash = crypto.createHash('sha256');
   let bytes = 0;
   let documents = 0;
   async function* lines() {
-    for await (const doc of db.collection(name).find({}, { batchSize: 1000 })) {
+    for await (const doc of db.collection(name).find({}, { batchSize: 1000, session })) {
       documents += 1;
       yield `${EJSON.stringify(doc, { relaxed: false })}\n`;
     }
@@ -77,8 +75,14 @@ export async function createBackup({ root, collections = defaultCollections(), n
 
   try {
     const entries = [];
-    for (const collection of collections) entries.push(await dumpCollection(db, collection, path.join(partialDir, `${collection}.ndjson.gz`)));
-    const manifest = { version: FORMAT_VERSION, createdAt: now.toISOString(), database: db.databaseName, collections: entries };
+    const topology = await db.admin().command({ hello: 1 });
+    const session = topology.setName || topology.msg === 'isdbgrid' ? await mongoose.startSession({ snapshot: true }) : undefined;
+    try {
+      for (const collection of collections) entries.push(await dumpCollection(db, collection, path.join(partialDir, collection + '.ndjson.gz'), session));
+    } finally {
+      await session?.endSession();
+    }
+    const manifest = { version: FORMAT_VERSION, snapshot: Boolean(session), createdAt: now.toISOString(), database: db.databaseName, collections: entries };
     await fsp.writeFile(path.join(partialDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     await fsp.rename(partialDir, finalDir);
     await verifyBackup(finalDir);
@@ -170,6 +174,8 @@ export async function restoreBackup(dir, { replace = false, only = null } = {}) 
   for (const e of entries) {
     const collection = db.collection(e.name);
     if (replace) await collection.deleteMany({});
+    if (e.name === 'attachments.chunks') await collection.createIndex({ files_id: 1, n: 1 }, { unique: true });
+    if (e.name === 'attachments.files') await collection.createIndex({ filename: 1, uploadDate: 1 });
     let count = 0;
     let batch = [];
     const flush = async () => {
@@ -182,7 +188,7 @@ export async function restoreBackup(dir, { replace = false, only = null } = {}) 
     for await (const line of rl) {
       if (!line) continue;
       batch.push(EJSON.parse(line, { relaxed: false }));
-      if (batch.length >= RESTORE_BATCH) await flush();
+      if (batch.length >= (e.name === 'attachments.chunks' ? 16 : RESTORE_BATCH)) await flush();
     }
     await flush();
     restored.push({ name: e.name, documents: count });

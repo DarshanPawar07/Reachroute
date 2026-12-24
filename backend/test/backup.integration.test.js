@@ -145,3 +145,18 @@ test('an empty collection backs up and restores as empty', T, async () => {
   assert.equal(manifest.collections[0].documents, 0);
   assert.deepEqual((await backup.restoreBackup(dir)).restored, [{ name: 'contactlists', documents: 0 }]);
 });
+
+test('the default backup includes GridFS and restores exact attachment bytes', T, async () => {
+  const names = backup.defaultCollections();
+  for (const n of ['attachments', 'attachments.files', 'attachments.chunks']) assert.ok(names.includes(n));
+  const db = mongoose.connection.db;
+  const name = 'backup_fixture.chunks';
+  const col = db.collection(name);
+  const data = Buffer.alloc(255 * 1024, 42);
+  await col.insertOne({ files_id: userId, n: 0, data });
+  const { dir } = await backup.createBackup({ root, collections: [name], now: new Date('2098-01-01') });
+  await col.deleteMany({ files_id: userId });
+  await backup.restoreBackup(dir);
+  assert.deepEqual((await col.findOne({ files_id: userId })).data.buffer, data);
+  await col.deleteMany({ files_id: userId });
+});

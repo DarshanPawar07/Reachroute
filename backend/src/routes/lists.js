@@ -1,3 +1,4 @@
+import { contactImport } from '../utils/contactImport.js';
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import multer from 'multer';
@@ -63,7 +64,7 @@ async function insertContacts(list, userId, contacts, groups = []) {
 async function countsFor(userId, listIds) {
   const rows = await ListContact.aggregate([
     { $match: { userId: new mongoose.Types.ObjectId(String(userId)), listId: { $in: listIds } } },
-    { $group: { _id: '$listId', total: { $sum: 1 }, fresh: { $sum: { $cond: [{ $eq: ['$lastCampaignAt', null] }, 1, 0] } } } },
+    { $group: { _id: '$listId', total: { $sum: 1 }, fresh: { $sum: { $cond: [{ $and: [{ $eq: ['$lastCampaignAt', null] }, { $eq: [{ $ifNull: ['$reservation', null] }, null] }] }, 1, 0] } } } },
   ]);
   return new Map(rows.map((r) => [String(r._id), { total: r.total, fresh: r.fresh }]));
 }
@@ -108,6 +109,17 @@ export function listsRouter() {
     res.json({ lists: lists.map((l) => present(l, counts.get(String(l._id)))), limits: { maxLists: limits.maxLists, maxContacts: limits.maxListContacts } });
   });
 
+  // Stateless preview. Only the converted selection goes to a list or campaign.
+  router.post('/import', upload.single('file'), async (req, res) => {
+    const { kind, purpose } = req.body;
+    let options;
+    try { options = JSON.parse(req.body.options); } catch { throw bad('Invalid import settings.'); }
+    const { limits } = await resolveLimits(req.userId);
+    const limit = purpose === 'list' ? limits.maxListContacts
+      : kind === 'email' ? limits.emailMaxUpload : limits.waMaxUpload;
+    res.set('Cache-Control', 'no-store').json(await contactImport(req.file, kind, options, limit, config.defaultCountry));
+  });
+
   // Create a list from an uploaded file (.csv, .xlsx or .json).
   router.post('/', upload.single('file'), async (req, res) => {
     const name = cleanName(req.body.name);
@@ -149,7 +161,7 @@ export function listsRouter() {
     const page = Math.max(Number(req.query.page) || 1, 1);
     const filter = contactFilter(list._id, req.query);
     const [contacts, counts, matching, groupRows] = await Promise.all([
-      ListContact.find(filter).sort({ _id: 1 }).skip((page - 1) * limit).limit(limit).select('name value fields lastCampaignAt groups').lean(),
+      ListContact.find(filter).sort({ _id: 1 }).skip((page - 1) * limit).limit(limit).select('name value fields lastCampaignAt reservation groups').lean(),
       countsFor(req.userId, [list._id]),
       ListContact.countDocuments(filter),
       ListContact.aggregate([{ $match: { listId: list._id } }, { $unwind: '$groups' }, { $group: { _id: '$groups', n: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
@@ -237,6 +249,7 @@ export function listsRouter() {
       if (value !== contact.value) {
         contact.value = value;
         contact.lastCampaignAt = null;
+        contact.reservation = undefined;
       }
     }
     try {
@@ -247,11 +260,11 @@ export function listsRouter() {
     res.json({ contact: { _id: contact._id, name: contact.name, value: contact.value, groups: contact.groups, lastCampaignAt: contact.lastCampaignAt } });
   });
 
-  // Forget which contacts were messaged, so "only people not messaged yet" includes everyone again.
+  // Reset history only. Active and uncertain deliveries still own their reservations.
   router.post('/:id/reset', async (req, res) => {
     const list = await findList(req.userId, req.params.id);
-    // Only contacts that carry a mark: others are already "not messaged yet", and are not counted as reset.
-    const result = await ListContact.updateMany({ listId: list._id, lastCampaignAt: { $ne: null } }, { $set: { lastCampaignAt: null } });
+    const result = await ListContact.updateMany({ listId: list._id, lastCampaignAt: { $ne: null } },
+      { $set: { lastCampaignAt: null } });
     res.json({ reset: result.modifiedCount });
   });
 

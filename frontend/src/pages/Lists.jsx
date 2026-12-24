@@ -1,3 +1,4 @@
+import ContactImport from '../components/ContactImport.jsx';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
@@ -27,6 +28,7 @@ export default function Lists() {
 
   const create = async (e) => {
     e.preventDefault();
+    if (!file) return setError('Preview your contacts before creating the list.');
     setBusy(true);
     setError('');
     setNotice('');
@@ -52,7 +54,7 @@ export default function Lists() {
 
   return (
     <>
-      <PageHeader title="Contact lists" subtitle="Save your contacts once and use them in as many campaigns as you like." />
+      <PageHeader title="Contact lists" subtitle="Convert a spreadsheet to CSV or save a reusable list for your campaigns." />
       <div className="space-y-4">
         {error && <Alert>{error}</Alert>}
         {notice && <Alert kind="success">{notice}</Alert>}
@@ -80,27 +82,17 @@ export default function Lists() {
 
         <form onSubmit={create}>
           <Card className="space-y-4">
-            <h2 className="text-lg font-semibold">Create a list</h2>
-            <Field label="List name" hint="Only you see this, for example “Diwali customers”.">
-              <Input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
-            </Field>
+            <h2 className="text-lg font-semibold">Convert a file or create a list</h2>
+            <p className="text-sm text-stone-600">Choose a channel and preview your contacts. Download the CSV without saving a list, or enter a list name below.</p>
             <Field label="Type">
-              <Select value={kind} onChange={(e) => setKind(e.target.value)}>
+              <Select value={kind} onChange={e => { setFile(null); setKind(e.target.value); }}>
                 <option value="whatsapp">WhatsApp (phone numbers)</option>
                 <option value="email">Email (email addresses)</option>
               </Select>
             </Field>
-            <Field
-              label="Contacts file"
-              hint={`.csv, .xlsx or .json with columns: ${KINDS[kind].columnsHint}. Up to ${data?.limits?.maxContacts ?? 5000} contacts per list.`}
-            >
-              <input
-                required
-                type="file"
-                accept=".csv,.xlsx,.json"
-                onChange={(e) => setFile(e.target.files[0] || null)}
-                className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-stone-200 file:px-3 file:py-2 file:text-sm file:font-medium"
-              />
+            <ContactImport key={kind} kind={kind} purpose="list" onFile={setFile} disabled={busy} />
+            <Field label="List name" hint="Required only to save the list.">
+              <Input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
             </Field>
             <Button type="submit" variant="accent" disabled={busy || !file || !name.trim()}>
               {busy ? 'Saving...' : 'Create list'}

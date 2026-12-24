@@ -108,8 +108,11 @@ test('hourly cap: an account never sends more than the cap in a rolling hour; th
 
   // everything is due now; the dispatcher may only let three through
   await Recipient.updateMany({ campaignId: c._id, status: 'pending' }, { $set: { scheduledFor: new Date(Date.now() - 1000) } });
-  await engine.tick();
-  await waitUntil(async () => (await count('sent')) === 3);
+  // WhatsApp releases one send at a time. Drive successive worker passes.
+  await waitUntil(async () => {
+    await engine.tick();
+    return (await count('sent')) === 3;
+  });
   for (let i = 0; i < 3; i++) {
     await engine.tick();
     await sleep(100);
@@ -122,8 +125,11 @@ test('hourly cap: an account never sends more than the cap in a rolling hour; th
   // an hour later the slots are free again
   await Recipient.collection.updateMany({ campaignId: c._id, status: 'sent' }, { $set: { sentAt: new Date(Date.now() - 61 * 60_000) } });
   await Recipient.updateMany({ campaignId: c._id, status: 'pending' }, { $set: { scheduledFor: new Date(Date.now() - 1000) } });
-  await engine.tick();
-  await waitUntil(async () => (await count('sent')) === 6);
+  // WhatsApp releases one send at a time. Drive successive worker passes.
+  await waitUntil(async () => {
+    await engine.tick();
+    return (await count('sent')) === 6;
+  });
   await engine.tick();
   await sleep(200);
   assert.equal(await count('sent'), 6, 'the cap applies to the new hour as well');

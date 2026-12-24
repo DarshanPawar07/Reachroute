@@ -40,7 +40,7 @@ export default function Invoice() {
         <Link to="/billing" className="text-sm underline">Back to billing</Link>
         <Button variant="accent" onClick={() => window.print()}>Print or save as PDF</Button>
       </div>
-      <article className="mx-auto max-w-3xl rounded-2xl border border-stone-200 bg-white p-8 text-stone-900 print:rounded-none print:border-0 print:p-0">
+      <article className="mx-auto max-w-3xl rounded-2xl border border-stone-200 bg-white p-4 sm:p-8 text-stone-900 print:rounded-none print:border-0 print:p-0">
         <header className="flex flex-wrap items-start justify-between gap-4 border-b border-stone-200 pb-5">
           <div>
             <h1 className="text-2xl font-semibold">{inv.title}</h1>

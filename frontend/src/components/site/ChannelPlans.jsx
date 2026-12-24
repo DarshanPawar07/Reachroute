@@ -66,7 +66,7 @@ export default function ChannelPlans({ channel, extra }) {
           </span>
         ) : (
           <span>
-            {channel.name} is not available yet, so there is nothing to buy. WhatsApp and email are available today on the <Link to={PATHS.pricing} className="font-semibold text-emerald-700 underline">plans here</Link>.
+            {channel.name} is not available yet, so there is nothing to buy. WhatsApp is available today on the <Link to={PATHS.pricing} className="font-semibold text-emerald-700 underline">plans here</Link>.
           </span>
         )}
       </p>

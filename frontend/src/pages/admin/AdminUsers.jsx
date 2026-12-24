@@ -51,7 +51,7 @@ export default function AdminUsers() {
       {data && (
         <Card>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="stack-table w-full text-left text-sm">
               <thead className="text-[0.8rem] font-semibold text-stone-500">
                 <tr>
                   <th className="py-2 pr-3">Email</th>
@@ -64,16 +64,16 @@ export default function AdminUsers() {
               <tbody className="divide-y divide-stone-100">
                 {data.users.map((u) => (
                   <tr key={u.id}>
-                    <td className="py-2 pr-3">
+                    <td data-label="Email" className="py-2 pr-3">
                       <Link to={`/admin/users/${u.id}`} className="underline">
                         {u.email}
                       </Link>
                       {u.role === 'admin' && <span className="ml-2 rounded bg-stone-200 px-1.5 py-0.5 text-xs">admin</span>}
                     </td>
-                    <td className="py-2 pr-3">{u.plan}</td>
-                    <td className="py-2 pr-3 text-xs">{u.suspendedAt ? <span className="text-red-700">suspended</span> : u.emailVerified ? 'active' : 'not verified'}</td>
-                    <td className="py-2 pr-3 text-xs text-stone-500">{fmtDate(u.createdAt)}</td>
-                    <td className="py-2 text-xs text-stone-500">{fmtDate(u.lastLoginAt) || 'never'}</td>
+                    <td data-label="Plan" className="py-2 pr-3">{u.plan}</td>
+                    <td data-label="Status" className="py-2 pr-3 text-xs">{u.suspendedAt ? <span className="text-red-700">suspended</span> : u.emailVerified ? 'active' : 'not verified'}</td>
+                    <td data-label="Joined" className="py-2 pr-3 text-xs text-stone-500">{fmtDate(u.createdAt)}</td>
+                    <td data-label="Last login" className="py-2 text-xs text-stone-500">{fmtDate(u.lastLoginAt) || 'never'}</td>
                   </tr>
                 ))}
                 {data.users.length === 0 && (

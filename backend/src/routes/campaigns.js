@@ -1,3 +1,8 @@
+import { reserveAgain } from '../engine/listReservations.js';
+import { renderEmail } from '../utils/emailTemplate.js';
+import { renderMessage } from '../utils/template.js';
+import { withLock } from '../utils/mutex.js';
+import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import multer from 'multer';
@@ -5,7 +10,7 @@ import { markUsed, resolveForCampaign } from '../attachments/store.js';
 import { config } from '../config.js';
 import { readSchedule } from '../engine/window.js';
 import { assertAcceptedTerms } from '../legal/consent.js';
-import { ContactList, ListContact } from '../models.js';
+import { ContactList, ListContact, OptOut, EmailOptOut } from '../models.js';
 import { resolveLimits } from '../plans/limits.js';
 import { assertVerified } from '../utils/authTokens.js';
 import { csvLine, safeDownloadName } from '../utils/csv.js';
@@ -48,41 +53,42 @@ async function claimFromList(req, channel, engine, atMs) {
   }
 
   const group = typeof req.body.group === 'string' ? req.body.group.trim().toLowerCase() : '';
-  const filter = { listId: list._id, ...(group ? { groups: group } : {}), ...(onlyNew ? { lastCampaignAt: null } : {}) };
-  const picked = await ListContact.find(filter).sort({ _id: 1 }).limit(take).select('_id').lean();
+  const filter = { listId: list._id, ...(group ? { groups: group } : {}), reservation: null, ...(onlyNew ? { lastCampaignAt: null } : {}) };
+  // Suppressed addresses must not repeatedly fill the first batch of a saved list.
+  const suppressed = channel.name === 'email' ? EmailOptOut : OptOut;
+  const picked = await ListContact.aggregate([
+    { $match: filter },
+    { $sort: { _id: 1 } },
+    { $lookup: {
+      from: suppressed.collection.name, localField: 'value', foreignField: channel.contactField,
+      pipeline: [{ $match: { userId: list.userId } }, { $project: { _id: 1 } }], as: 'suppression',
+    } },
+    { $match: { 'suppression.0': { $exists: false } } },
+    { $limit: take },
+    { $project: { _id: 1 } },
+  ]);
   if (!picked.length) {
     if (group) throw bad(onlyNew ? `Everyone in the group "${group}" has already been messaged, or the group has nobody in it.` : `Nobody is in the group "${group}".`);
     throw bad(
       onlyNew
-        ? 'Everyone in this list has already been messaged. Add new contacts, or untick "only people not messaged yet".'
-        : 'This list has no contacts.'
+        ? 'Everyone in this list has already been messaged, is reserved, or opted out.'
+        : 'This list has no available contacts.'
     );
   }
   const ids = picked.map((p) => p._id);
-  const stamp = new Date();
-
-  if (onlyNew) {
-    // Claim first: only rows that were still unclaimed get our stamp.
-    await ListContact.updateMany({ _id: { $in: ids }, lastCampaignAt: null }, { $set: { lastCampaignAt: stamp } });
-  }
-  const rows = await ListContact.find(onlyNew ? { _id: { $in: ids }, lastCampaignAt: stamp } : { _id: { $in: ids } })
+  const reservation = new mongoose.Types.ObjectId();
+  await ListContact.updateMany({ ...filter, _id: { $in: ids } }, { $set: { reservation } });
+  const rows = await ListContact.find({ reservation })
     .sort({ _id: 1 })
-    .select('name value fields')
+    .select('name value fields deliveryVersion')
     .lean();
-  const claimedIds = rows.map((r) => r._id);
 
   return {
     list,
     capped,
-    contacts: rows.map((r) => ({ name: r.name, [channel.contactField]: r.value, ...(r.fields ? { fields: r.fields } : {}) })),
-    // after the campaign exists: remember who was messaged (the "only new" mode already did this when claiming)
-    commit: async () => {
-      if (!onlyNew) await ListContact.updateMany({ _id: { $in: claimedIds } }, { $set: { lastCampaignAt: stamp } });
-    },
-    // the campaign could not be created: give the claimed people back
-    release: async () => {
-      if (onlyNew) await ListContact.updateMany({ _id: { $in: claimedIds }, lastCampaignAt: stamp }, { $set: { lastCampaignAt: null } });
-    },
+    reservation,
+    contacts: rows.map((r) => ({ listContactId: r._id, listVersion: r.deliveryVersion || 0, name: r.name, [channel.contactField]: r.value, ...(r.fields ? { fields: r.fields } : {}) })),
+    release: async () => ListContact.updateMany({ reservation }, { $unset: { reservation: 1 } }),
   };
 }
 
@@ -177,8 +183,50 @@ export function campaignRouter(channel, engine, { createLimiter } = {}) {
   const { Campaign, Recipient, contactField } = channel;
   router.param('id', validId);
 
+  router.post('/preview', (req, res) => {
+    const fields = channel.readFields({ ...req.body, name: 'Preview' });
+    const sample = { name: 'Alex Morgan', fields: { city: 'Mumbai', company: 'Example Ltd' } };
+    if (channel.name === 'whatsapp') {
+      return res.json({ text: renderMessage(fields.template, sample.name, { fields: sample.fields, appendOptOut: fields.appendOptOut }) });
+    }
+    const preview = renderEmail(fields, sample, '[sample link]');
+    res.json({ subject: preview.subject, text: preview.text,
+      subjectB: fields.subjectB ? renderEmail(fields, { ...sample, variant: 'B' }, '[sample link]').subject : undefined });
+  });
+
+  function publicCampaign(document) {
+    const campaign = document.toObject();
+    delete campaign.submissionFingerprint;
+    return campaign;
+  }
+
+  function fingerprint(req) {
+    const fields = Object.keys(req.body).filter(key => key !== 'submissionId').sort().map(key => [key, req.body[key]]);
+    const hash = createHash('sha256').update(JSON.stringify([req.params.id || null, fields, req.file?.originalname]));
+    if (req.file) hash.update(req.file.buffer);
+    return hash.digest('hex');
+  }
+
+  const submitOnce = (handler) => async (req, res) => {
+    const submissionId = req.body?.submissionId;
+    if (!submissionId) return handler(req, res);
+    if (typeof submissionId !== 'string' || !/^[a-zA-Z0-9_-]{16,80}$/.test(submissionId)) throw bad('Invalid submission ID');
+    return withLock('submit:' + channel.name + ':' + req.userId + ':' + submissionId, async () => {
+      req.submissionFingerprint = fingerprint(req);
+      const campaign = await Campaign.findOne({ userId: req.userId, submissionId }).select('+submissionFingerprint').lean();
+      if (!campaign) return handler(req, res);
+      if (campaign.submissionFingerprint !== req.submissionFingerprint) {
+        throw bad('This submission ID already belongs to a different or older request. Check your campaigns before starting another.', 409);
+      }
+      delete campaign.submissionFingerprint;
+      if (campaign.status === 'preparing') throw bad('Still preparing this campaign. Check again shortly.', 409);
+      res.json({ campaign, replayed: true, summary: { queued: campaign.total, invalid: [], duplicatesRemoved: 0, optedOutSkipped: 0, blankValues: [] } });
+    });
+  };
   const create = async (req, res) => {
     const fields = channel.readFields(req.body);
+    fields.submissionId = req.body.submissionId || undefined;
+    fields.submissionFingerprint = req.submissionFingerprint;
     const consent = isTrue(req.body.consentConfirmed);
     const fromList = Boolean(req.body.listId);
     if (!fromList && !req.file) throw bad('Upload a .csv, .xlsx or .json file of contacts, or choose a saved list');
@@ -197,16 +245,19 @@ export function campaignRouter(channel, engine, { createLimiter } = {}) {
     if (fromList) {
       claim = await claimFromList(req, channel, engine, when.startAt ? when.startAt.getTime() : Date.now());
       contacts = claim.contacts;
+      fields.listClaim = claim.reservation;
     } else {
       const { limits: own } = await resolveLimits(req.userId);
       const parsed = await channel.parseFile(req.file.buffer, req.file.originalname, own[channel.uploadLimit]);
       ({ contacts, invalid, duplicates } = parsed);
     }
 
+    let committed = false;
     try {
       const { allowed, skipped } = await channel.filterOptOuts(req.userId, contacts);
+      if (claim && skipped) await ListContact.updateMany({ reservation: claim.reservation, _id: { $nin: allowed.map(c => c.listContactId) } },
+        { $unset: { reservation: 1 } });
       if (!allowed.length) {
-        // Everyone picked had opted out: they stay marked as handled, so they are not picked again.
         claim = null;
         return res.status(400).json({ error: 'No valid contacts to send to.', invalid });
       }
@@ -217,24 +268,24 @@ export function campaignRouter(channel, engine, { createLimiter } = {}) {
       if (problems.length) throw bad(problems.join(' '));
 
       const campaign = await engine.createCampaign({ userId: req.userId, fields, contacts: allowed, startAt: when.startAt ?? null, sendWindow: when.sendWindow ?? null });
-      await claim?.commit();
+      committed = true;
       await markUsed(fields.attachments).catch(() => {});
 
       const summary = { queued: allowed.length, invalid, duplicatesRemoved: duplicates, optedOutSkipped: skipped, blankValues: blankValues(texts, allowed) };
       if (claim) {
         summary.list = {
           name: claim.list.name,
-          notMessagedYet: await ListContact.countDocuments({ listId: claim.list._id, lastCampaignAt: null }),
+          notMessagedYet: await ListContact.countDocuments({ listId: claim.list._id, lastCampaignAt: null, reservation: null }),
           cappedToDailyLimit: claim.capped,
         };
       }
-      res.status(201).json({ campaign, summary });
+      res.status(201).json({ campaign: publicCampaign(campaign), summary });
     } catch (err) {
-      await claim?.release().catch(() => {});
+      if (!committed) await claim?.release().catch(() => {});
       throw err;
     }
   };
-  router.post('/', ...(createLimiter ? [createLimiter] : []), upload.single('file'), create);
+  router.post('/', ...(createLimiter ? [createLimiter] : []), upload.single('file'), submitOnce(create));
 
   router.get('/', async (req, res) => {
     const limit = Math.min(Number(req.query.limit) || 50, 100);
@@ -329,7 +380,7 @@ export function campaignRouter(channel, engine, { createLimiter } = {}) {
   // Send a finished campaign again, as a NEW campaign, to the people it did not reach.
   // Body: who = "failed" | "unsent" | "both" (default "both"), includeMaybeDelivered (true/false), name (optional),
   // and the usual schedule fields (startAt, windowStart, ...). The message and attachments are copied from the original.
-  router.post('/:id/resend', async (req, res) => {
+  router.post('/:id/resend', submitOnce(async (req, res) => {
     const source = await Campaign.findOne({ _id: req.params.id, userId: req.userId }).lean();
     if (!source) throw bad('Campaign not found', 404);
     if (!['completed', 'cancelled'].includes(source.status)) {
@@ -356,16 +407,18 @@ export function campaignRouter(channel, engine, { createLimiter } = {}) {
 
     const rows = await Recipient.find({ campaignId: source._id, $or: groups.map((g) => filters[g]) })
       .sort({ createdAt: 1, _id: 1 })
-      .select(`name ${contactField} fields`)
+      .select(`name ${contactField} fields listContactId listVersion status sentAt ambiguous`)
       .lean();
     if (!rows.length) throw bad('There is nobody to send to again. Everyone either received it or cannot be messaged.');
-    const contacts = rows.map((r) => ({ name: r.name, [contactField]: r[contactField], ...(r.fields ? { fields: r.fields } : {}) }));
+    const contacts = rows;
 
     // People may have unsubscribed since the first round.
     const { allowed, skipped } = await channel.filterOptOuts(req.userId, contacts);
     if (!allowed.length) throw bad('Everyone left has opted out since, so there is nobody to send to.');
 
     const fields = channel.contentOf(source);
+    fields.submissionId = req.body?.submissionId || undefined;
+    fields.submissionFingerprint = req.submissionFingerprint;
     if (typeof req.body?.name === 'string' && req.body.name.trim()) fields.name = req.body.name.trim().slice(0, 100);
     else fields.name = `${source.name} (again)`.slice(0, 100);
     const { limits: own } = await resolveLimits(req.userId);
@@ -379,10 +432,23 @@ export function campaignRouter(channel, engine, { createLimiter } = {}) {
     const problems = checkTemplate(channel.templateTexts(fields), columnsOf(allowed));
     if (problems.length) throw bad(problems.join(' '));
 
-    const campaign = await engine.createCampaign({ userId: req.userId, fields, contacts: allowed, startAt: when.startAt ?? null, sendWindow: when.sendWindow ?? null });
+    let rollback;
+    if (source.listClaim) {
+      fields.listClaim = new mongoose.Types.ObjectId();
+      rollback = await reserveAgain({ userId: req.userId, rows: allowed, contactField,
+        claim: fields.listClaim, previousClaim: source.listClaim, createdAt: source.createdAt });
+      for (const row of allowed) if (row.status === 'sent' && row.listVersion != null) row.listVersion++;
+    }
+    let campaign;
+    try {
+      campaign = await engine.createCampaign({ userId: req.userId, fields, contacts: allowed, startAt: when.startAt ?? null, sendWindow: when.sendWindow ?? null });
+    } catch (err) {
+      await rollback?.();
+      throw err;
+    }
     await markUsed(fields.attachments).catch(() => {});
-    res.status(201).json({ campaign, summary: { queued: allowed.length, optedOutSkipped: skipped, from: { id: source._id, name: source.name } } });
-  });
+    res.status(201).json({ campaign: publicCampaign(campaign), summary: { queued: allowed.length, optedOutSkipped: skipped, from: { id: source._id, name: source.name } } });
+  }));
 
   return router;
 }

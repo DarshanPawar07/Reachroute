@@ -234,7 +234,7 @@ export default function EmailSettings() {
     <>
       <PageHeader
         title="Connect your email"
-        subtitle="Your emails go out from your own address. Setup takes about three minutes."
+        subtitle="Bulk email is paused. Changing sender settings or sending a connection test will not resume campaigns."
         actions={
           <Link to="/email" className="text-sm underline">
             Back to email

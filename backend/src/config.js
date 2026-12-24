@@ -36,6 +36,8 @@ export const config = {
   trustProxy: int('TRUST_PROXY', 0, { min: 0, max: 10 }),
 
   // ---- send engine (shared by both channels) ----
+  bulkEmailEnabled: bool('BULK_EMAIL_ENABLED', false),
+  dispatchEnabled: bool('DISPATCH_ENABLED', true),
   dispatchIntervalMs: int('DISPATCH_INTERVAL_MS', 2000, { min: 200 }),
   sendConcurrency: int('SEND_CONCURRENCY', 10, { min: 1, max: 200 }),
   sendTimeoutMs: int('SEND_TIMEOUT_MS', 90_000, { min: 5_000 }),

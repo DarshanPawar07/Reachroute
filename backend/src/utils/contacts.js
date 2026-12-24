@@ -50,7 +50,7 @@ function pick(row, keys) {
 
 /** Normalize a raw phone value to digits-only E.164 (no '+'), or null if invalid. */
 export function normalizePhone(raw, defaultCountry = 'IN') {
-  let s = String(raw ?? '').trim();
+  let s = String(raw ?? '').trim().replace(/^'(?=\+\d+$)/, '');
   if (!s) return null;
   const digitsOnly = s.replace(/[\s\-().]/g, '');
   // Sheets often store "919876543210" without a '+'; treat long digit strings as international.

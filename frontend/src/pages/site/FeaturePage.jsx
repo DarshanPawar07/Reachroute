@@ -8,8 +8,15 @@ import { CHANNEL_EXTRA } from '../../site/channelContent.js';
 import { pageFor } from '../../site/seo.js';
 import { PATHS } from '../../site/siteConfig.js';
 
-/** One page per channel. WhatsApp and email describe what works today; Instagram and Facebook say plainly they are planned. */
+/** One page per channel. WhatsApp describe what works today; Instagram and Facebook say plainly they are planned. */
 export default function FeaturePage({ channel: key }) {
+  if (key === 'email') return (
+    <Section label="Email">
+      <H1>Bulk email is paused</H1>
+      <Lead className="my-6">Email sending is paused on all plans. You can still sign in to review your previous campaigns and download reports.</Lead>
+      <BigLink to={PATHS.whatsapp}>Explore WhatsApp campaigns</BigLink>
+    </Section>
+  );
   const c = CHANNELS[key];
   const x = CHANNEL_EXTRA[key];
   const style = CH[key];
@@ -36,7 +43,7 @@ export default function FeaturePage({ channel: key }) {
             ) : (
               <>
                 <BigLink to={`${PATHS.contact}?topic=${key}`}>Tell us you want this</BigLink>
-                <BigLink to={PATHS.whatsapp} variant="outline">Use WhatsApp and email today</BigLink>
+                <BigLink to={PATHS.whatsapp} variant="outline">Use WhatsApp today</BigLink>
               </>
             )}
           </div>
@@ -138,7 +145,7 @@ export default function FeaturePage({ channel: key }) {
               <ChannelBadge channel={o} />
               <div>
                 <div className="font-display text-lg font-semibold">{o.short}</div>
-                <div className="mt-0.5 text-sm text-stone-600">{o.status === 'live' ? 'Available now' : 'Planned'}</div>
+                <div className="mt-0.5 text-sm text-stone-600">{o.status === 'paused' ? 'Paused' : o.status === 'live' ? 'Available now' : 'Planned'}</div>
               </div>
             </Link>
           ))}
@@ -146,7 +153,7 @@ export default function FeaturePage({ channel: key }) {
       </Section>
 
       <CtaBand
-        title={live ? `Send your first ${c.name} campaign` : 'Start with WhatsApp and email today'}
+        title={live ? `Send your first ${c.name} campaign` : 'Start with WhatsApp today'}
         text={live ? 'The free plan needs no card and has no time limit.' : 'Create a free account now. When Instagram and Facebook are ready, they will be in the same place.'}
         secondary={live ? { label: 'See pricing', to: PATHS.pricing } : { label: 'Tell us what you need', to: `${PATHS.contact}?topic=${key}` }}
       />
