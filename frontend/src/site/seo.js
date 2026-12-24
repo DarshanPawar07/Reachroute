@@ -1,95 +1,38 @@
 // Everything search engines read about the public pages: titles, descriptions, canonical links, social previews,
 // structured data (JSON-LD), the sitemap and robots.txt. One table, used by the build step (to write the HTML
 // for each page ahead of time) and by the browser (to keep the title right when someone clicks between pages).
-import { ABOUT, CHANNELS, HOME_FAQ, PRICING_FAQ } from './content.js';
+import { ABOUT, PRICING_FAQ } from './content.js';
 import { PLANS } from './plans.js';
 import { PATHS, SITE } from './siteConfig.js';
 
 const crumb = (name, path) => ({ name, path });
 const HOME = crumb('Home', PATHS.home);
 
-/** Every page that can be found by search. `priority` and `changefreq` feed the sitemap. */
-export const PAGES = [
-  {
-    path: PATHS.home,
-    title: 'Reachroute: Bulk WhatsApp Sender for Business',
-    description: 'Send bulk WhatsApp messages from one dashboard, at a safe pace, from your own number. Try it free with 50 WhatsApp messages.',
-    faq: HOME_FAQ,
-    priority: 1.0,
-    changefreq: 'weekly',
-  },
-  {
-    path: PATHS.features,
-    title: 'Features: Bulk WhatsApp Messaging | Reachroute',
-    description: 'Personalised messages, scheduling, templates, contact lists, reports and automatic opt-out handling for bulk WhatsApp campaigns.',
-    crumbs: [HOME, crumb('Features', PATHS.features)],
-    priority: 0.9,
-    changefreq: 'monthly',
-  },
-  {
-    path: PATHS.whatsapp,
-    title: 'Bulk WhatsApp Message Sender | Reachroute',
-    description: 'Send bulk WhatsApp messages from your own number with safe pauses, daily limits and STOP handling. No API approval, no per-message fee. Try it free with 50 messages.',
-    crumbs: [HOME, crumb('Features', PATHS.features), crumb('Bulk WhatsApp', PATHS.whatsapp)],
-    faq: CHANNELS.whatsapp.faq,
-    priority: 0.9,
-    changefreq: 'monthly',
-  },
-  {
-    path: PATHS.email,
-    title: 'Bulk email is paused | Reachroute',
-    description: 'Bulk email campaigns are temporarily paused. Review existing reports or start a WhatsApp campaign.',
-    crumbs: [HOME, crumb('Features', PATHS.features), crumb('Bulk email', PATHS.email)],
-    faq: [],
-    priority: 0.9,
-    changefreq: 'monthly',
-  },
-  {
-    path: PATHS.instagram,
-    title: 'Bulk Instagram Messaging, Coming Soon | Reachroute',
-    description: 'Instagram direct messages are planned for Reachroute, next to WhatsApp. See what we are building and tell us what you would use it for.',
-    crumbs: [HOME, crumb('Features', PATHS.features), crumb('Bulk Instagram', PATHS.instagram)],
-    faq: CHANNELS.instagram.faq,
-    priority: 0.5,
-    changefreq: 'monthly',
-  },
-  {
-    path: PATHS.facebook,
-    title: 'Bulk Facebook Messenger, Coming Soon | Reachroute',
-    description: 'Facebook Messenger for your business Page is planned for Reachroute, next to WhatsApp. See what we are building and tell us what you need.',
-    crumbs: [HOME, crumb('Features', PATHS.features), crumb('Bulk Facebook', PATHS.facebook)],
-    faq: CHANNELS.facebook.faq,
-    priority: 0.5,
-    changefreq: 'monthly',
-  },
-  {
-    path: PATHS.pricing,
-    title: 'Pricing: Free Plan and Paid Plans | Reachroute',
-    description: 'Start free with 50 WhatsApp messages. Compare Free, Pro (₹399 a month), Premium (₹799 a month) and Business plans.',
-    crumbs: [HOME, crumb('Pricing', PATHS.pricing)],
-    faq: PRICING_FAQ,
-    priority: 0.9,
-    changefreq: 'monthly',
-  },
-  {
-    path: PATHS.about,
-    title: 'About Reachroute: Consent-First Bulk Messaging',
-    description: 'Why we built Reachroute: bulk WhatsApp for people who asked to hear from you, with honest limits, your own accounts and plain pricing.',
-    crumbs: [HOME, crumb('About', PATHS.about)],
-    priority: 0.6,
-    changefreq: 'monthly',
-  },
-  {
-    path: PATHS.contact,
-    title: 'Contact Reachroute: Sales and Support',
-    description: 'Ask about plans, get help with a campaign, or tell us you want Instagram or Facebook Messenger. Send a message and we will reply.',
-    crumbs: [HOME, crumb('Contact', PATHS.contact)],
-    priority: 0.6,
-    changefreq: 'yearly',
-  },
+const entries = [
+  ['home', 'Home', 'WhatsApp reminders for coaching classes | Reachroute', 'Prepare class updates and fee reminders from Excel, schedule personalised WhatsApp messages and check delivery. Start with 50 messages total.'],
+  ['features', 'Features', 'WhatsApp scheduling, contact lists and reports | Reachroute', 'See how to organise batches, reuse templates and check who received a WhatsApp update. Understand the limits and ban risk before connecting.'],
+  ['whatsapp', 'WhatsApp setup', 'How to link your WhatsApp number to Reachroute', 'Link by QR or phone code, check a sample message and review delivery and STOP replies. Learn why WhatsApp may ban a linked number.'],
+  ['email', 'Email', 'Bulk email coming soon | Reachroute', 'Email campaigns are paused. Sign in to review past campaigns and remove saved connections.', true],
+  ['instagram', 'Instagram', 'Instagram messaging coming soon | Reachroute', 'Instagram messaging is unavailable. Explore the current WhatsApp tools and contact list features.', true],
+  ['facebook', 'Facebook', 'Facebook messaging coming soon | Reachroute', 'Facebook messaging is unavailable. Find out what you can do today with WhatsApp lists and reminders.', true],
+  ['pricing', 'Pricing', 'WhatsApp plans in India from ₹399/month | Reachroute', 'Compare 50 free messages total, Pro at ₹399/month and Premium at ₹899/month. Check daily limits, annual prices and manual UPI activation.'],
+  ['about', 'About', 'About Reachroute and how messaging works', 'Why Reachroute focuses on reminders for coaching classes and small businesses in India, and what to consider before connecting WhatsApp.'],
+  ['contact', 'Contact', 'Contact Reachroute for support or UPI payment help', 'Ask about your account, payment reference or plan limits. Get help with contact imports and WhatsApp campaign reports.'],
+  ['fees', 'Fee reminders', 'Fee reminder message to parents: 3 WhatsApp templates', 'Copy a polite school or coaching fee reminder for parents before the due date, on the day or after a missed payment. Includes examples in rupees.'],
+  ['timetable', 'Timetable changes', 'Class timetable change message to parents | Templates', 'Tell parents exactly which class moved, the old and new timings, venue and pickup time. Copy a one-day or recurring schedule change example.'],
+  ['excel', 'Excel to WhatsApp', 'How to send WhatsApp messages from Excel | Reachroute', 'Prepare names and phone numbers, select rows and columns, check personalisation and avoid duplicate reminders when importing Excel contacts.'],
+  ['generator', 'Fee reminder generator', 'Free fee reminder message generator for parents', 'Enter a fee amount, due date and class to draft a polite WhatsApp reminder. Copy the message without uploading student details or signing up.'],
+  ['cleaner', 'CSV phone cleaner', 'CSV phone number cleaner for Indian mobile lists', 'Clean Indian mobile numbers in a CSV column, remove duplicates and download a new list. Your file stays in your browser.'],
+  ['terms', 'Terms', 'Reachroute terms of service for WhatsApp messaging', 'Read the terms for WhatsApp campaigns, recipient consent, opt-outs, account restrictions and prepaid UPI plans.'],
+  ['privacy', 'Privacy', 'Reachroute privacy policy and contact data', 'Learn how Reachroute handles contact lists, linked accounts, campaign history and requests to remove personal data.'],
+  ['refunds', 'Refunds', 'UPI payments, cancellations and refunds | Reachroute', 'Find out how manual UPI activation works, when a plan expires and how to request a refund or report a duplicate payment.'],
 ];
+export const PAGES = entries.map(([key, name, title, description, noindex = false]) => ({
+  key, path: PATHS[key], name, title, description, noindex,
+  crumbs: key === 'home' ? null : [HOME, crumb(name, PATHS[key])],
+  faq: key === 'pricing' ? PRICING_FAQ : null,
+}));
 
-/** Public pages that should NOT be in search results (the sign-in screens, and the not-found page). */
 export const NOINDEX = {
   [PATHS.login]: { title: 'Log in | Reachroute', description: 'Log in to Reachroute to send your next WhatsApp campaign.' },
   [PATHS.register]: { title: 'Create your free account | Reachroute', description: 'Create a free Reachroute account. No card needed.' },
@@ -119,14 +62,9 @@ function softwareApplication(origin) {
     url: `${origin}/`,
     applicationCategory: 'BusinessApplication',
     operatingSystem: 'Web',
-    description: 'Send bulk WhatsApp messages from one dashboard, at a safe pace, from your own number.',
-    offers: PLANS.filter((p) => p.price !== null).map((p) => ({
-      '@type': 'Offer',
-      name: p.name,
-      price: String(p.price),
-      priceCurrency: 'INR',
-      url: `${origin}${PATHS.pricing}`,
-    })),
+    description: SITE.tagline,
+    offers: PLANS.flatMap(p => (p.price ? [['monthly', p.price], ['yearly', p.price * 10]] : [['50 messages total', 0]])
+      .map(([period, price]) => ({ '@type': 'Offer', name: p.name + ' ' + period, price: String(price), priceCurrency: 'INR', url: origin + '/pricing' }))),
     publisher: { '@id': `${origin}/#organization` },
   };
 }
@@ -172,14 +110,14 @@ export function headFor(path, origin) {
     title: meta.title,
     description: meta.description,
     canonical,
-    robots: page ? 'index, follow, max-image-preview:large' : 'noindex, nofollow',
+    robots: page && !page.noindex ? 'index, follow, max-image-preview:large' : 'noindex, nofollow',
     og: {
       type: 'website',
       siteName: SITE.name,
       title: meta.title,
       description: meta.description,
       url: canonical,
-      image: `${origin}/og-image.png`,
+      image: `${origin}/reachroute-share.png`,
       imageAlt: `${SITE.name}: ${SITE.tagline}`,
       locale: 'en_IN',
     },
@@ -211,24 +149,20 @@ export function headHtml(h) {
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${esc(h.og.title)}" />`,
     `<meta name="twitter:description" content="${esc(h.og.description)}" />`,
+    `<meta name="twitter:image:alt" content="${esc(h.og.imageAlt)}" />`,
     `<meta name="twitter:image" content="${esc(h.og.image)}" />`,
     ...h.jsonLd.map((j) => `<script type="application/ld+json" data-seo="jsonld">${safeJson(j)}</script>`),
   ];
   return lines.join('\n    ');
 }
 
-export function sitemapXml(origin, isoDate) {
-  const urls = PAGES.map(
-    (p) => `  <url>\n    <loc>${esc(abs(origin, p.path))}</loc>\n    <lastmod>${isoDate}</lastmod>\n    <changefreq>${p.changefreq}</changefreq>\n    <priority>${p.priority.toFixed(1)}</priority>\n  </url>`
-  ).join('\n');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
+export function sitemapXml(origin) {
+  const urls = PAGES.filter(p => !p.noindex).map(p => '  <url><loc>' + esc(abs(origin, p.path)) + '</loc></url>');
+  return ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">', ...urls, '</urlset>', ''].join('\n');
 }
 
-/** The parts of the site that sit behind a login: search engines have no reason to visit them. */
-export const PRIVATE_PATHS = ['/dashboard', '/whatsapp', '/email', '/instagram', '/facebook', '/lists', '/usage', '/notifications', '/account', '/admin', '/forgot-password', '/reset-password', '/verify-email', '/login', '/register', '/auth'];
-
 export function robotsTxt(origin) {
-  return `User-agent: *\nAllow: /\n${PRIVATE_PATHS.map((p) => `Disallow: ${p}`).join('\n')}\n\nSitemap: ${origin}/sitemap.xml\n`;
+  return 'User-agent: *\nAllow: /\nSitemap: ' + origin + '/sitemap.xml\n';
 }
 
 /** Problems with the table above, for the build to warn about (titles and descriptions that search engines cut short, repeats). */

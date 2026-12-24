@@ -31,7 +31,7 @@ export function publicPlansRouter() {
   const router = Router();
   router.get('/', async (_req, res) => {
     const plans = await Plan.find({ listed: { $ne: false } }).sort({ sortOrder: 1, key: 1 }).lean();
-    res.set('Cache-Control', 'public, max-age=60').json({ plans: plans.map(publicPlan), paymentsEnabled: razorpayEnabled() });
+    res.set('Cache-Control', 'public, max-age=60').json({ plans: plans.map(publicPlan), paymentsEnabled: Boolean(config.upi.id) || razorpayEnabled() });
   });
   return router;
 }

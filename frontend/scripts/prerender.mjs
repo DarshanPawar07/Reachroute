@@ -10,12 +10,7 @@ import { appShell, inject, outputPath, siteOrigin } from './prerender-lib.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
 const env = { ...loadEnv('production', root, 'VITE_'), ...process.env };
-const { origin, guessed } = siteOrigin(env);
-
-if (guessed) {
-  console.warn('\n[prerender] WARNING: VITE_SITE_URL is not set, so links in the pages and sitemap use https://example.com.');
-  console.warn('[prerender] Set VITE_SITE_URL to your real address (for example https://www.yourdomain.com) in Vercel, then redeploy.\n');
-}
+const { origin } = siteOrigin(env);
 
 const template = await readFile(path.join(dist, 'index.html'), 'utf8');
 const vite = await createServer({ root, mode: 'production', appType: 'custom', server: { middlewareMode: true }, logLevel: 'error' });
@@ -29,6 +24,8 @@ try {
   // the app shell first: the home page is about to take the place of dist/index.html
   await writeFile(path.join(dist, 'app.html'), appShell(template));
 
+  const missing = render('/404', origin);
+  await writeFile(path.join(dist, '404.html'), inject(template, { html: missing.html, head: missing.head }));
   for (const page of seo.PAGES) {
     const { html, head } = render(page.path, origin);
     if (!/<h1[\s>]/.test(html)) throw new Error(`${page.path} has no <h1>`);

@@ -565,7 +565,7 @@ test('v2 pauses queued email, blocks send actions and preserves history and canc
 test('v2 prices migrate the old pair once and preserve custom pricing', T, async () => {
   const { ensureDefaultPlans, DEFAULT_PLANS } = await import('../src/plans/defaults.js');
   const { Plan } = models;
-  assert.deepEqual(DEFAULT_PLANS.map(p => [p.priceMonthly, p.priceYearly]), [[0, 0], [399, 3990], [799, 7990]]);
+  assert.deepEqual(DEFAULT_PLANS.map(p => [p.priceMonthly, p.priceYearly]), [[0, 0], [399, 3990], [899, 8990]]);
   // Use a dedicated collection for this test so existing seeded plans stay intact.
   const isolated = mongoose.model('PricingTest', Plan.schema);
   try {
@@ -575,6 +575,10 @@ test('v2 prices migrate the old pair once and preserve custom pricing', T, async
     await ensureDefaultPlans(isolated);
     assert.equal((await isolated.findOne({ key: 'pro' })).priceMonthly, 399);
     assert.equal((await isolated.findOne({ key: 'premium' })).priceYearly, 10000);
+    await isolated.updateOne({ key: 'premium' }, { priceMonthly: 799, priceYearly: 7990, 'limits.monthlyCap': 20000 });
+    await ensureDefaultPlans(isolated);
+    const updated = await isolated.findOne({ key: 'premium' });
+    assert.deepEqual([updated.priceMonthly, updated.priceYearly, updated.limits.monthlyCap], [899, 8990, 10000]);
     await isolated.updateOne({ key: 'pro' }, { priceMonthly: 699, priceYearly: 6990 });
     await ensureDefaultPlans(isolated);
     assert.equal((await isolated.findOne({ key: 'pro' })).priceMonthly, 699);

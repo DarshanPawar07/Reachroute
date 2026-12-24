@@ -6,7 +6,7 @@ const env = import.meta.env || {};
 
 export const SITE = {
   name: 'Reachroute',
-  tagline: 'Bulk WhatsApp campaigns from one place',
+  tagline: 'WhatsApp reminders for coaching classes and small businesses',
   // Shown on the Contact page and in search results. Set VITE_CONTACT_EMAIL in the frontend environment (Vercel / Netlify).
   contactEmail: env.VITE_CONTACT_EMAIL || '',
   // The legal name of whoever runs the service, for the footer and the About page. Set VITE_LEGAL_NAME to your own.
@@ -28,6 +28,14 @@ export const PATHS = {
   pricing: '/pricing',
   about: '/about',
   contact: '/contact',
+  fees: '/guides/fee-reminder-message-to-parents',
+  timetable: '/guides/class-timetable-change-message',
+  excel: '/guides/send-whatsapp-messages-from-excel',
+  generator: '/tools/fee-reminder-generator',
+  cleaner: '/tools/csv-phone-cleaner',
+  terms: '/legal/terms',
+  privacy: '/legal/privacy',
+  refunds: '/legal/refunds',
   login: '/login',
   register: '/register',
 };

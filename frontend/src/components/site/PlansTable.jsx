@@ -5,7 +5,7 @@ import Icon from '../Icon.jsx';
 /** The plan cards. `featured` marks the free plan, which is the one most people begin with. */
 export function PlanCards() {
   return (
-    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid gap-5 md:grid-cols-3">
       {PLANS.map((p) => {
         const free = p.key === 'free';
         return (

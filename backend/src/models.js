@@ -375,6 +375,7 @@ const planSchema = new Schema(
     limits: { type: limitsSchema, default: () => ({}) },
     // What the plan costs, in rupees, for a month and for a year. 0 = not sold online (free, or handled by hand).
     v2PricingApplied: Boolean,
+    upiPricingApplied: Boolean,
     priceMonthly: { type: Number, default: 0, min: 0 },
     priceYearly: { type: Number, default: 0, min: 0 },
     tagline: { type: String, default: '', trim: true },

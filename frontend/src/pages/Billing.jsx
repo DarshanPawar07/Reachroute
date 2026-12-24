@@ -1,24 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { API_BASE, api } from '../api.js';
+import { api } from '../api.js';
 import { Alert, Button, Card, Field, Input, PageHeader, Textarea } from '../components/ui.jsx';
-import { askConfirm } from '../components/ConfirmDialog.jsx';
 
 const n = (v) => Number(v).toLocaleString('en-IN');
 const rupees = (v) => `₹${n(v)}`;
 const date = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
-
-/** Razorpay's payment window script, loaded once when first needed. */
-function loadCheckout() {
-  if (window.Razorpay) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    s.onload = resolve;
-    s.onerror = () => reject(new Error('The payment window could not be loaded. Check your internet connection and try again.'));
-    document.head.appendChild(s);
-  });
-}
 
 function Meter({ label, used, cap }) {
   const pct = cap ? Math.min(100, Math.round((used / cap) * 100)) : 0;
@@ -94,7 +81,7 @@ function UpiPanel({ request, upi, planName, onChange, onNote }) {
         <p className="text-sm text-stone-600">Pay from any UPI app, then tell us the transaction id. We confirm it by hand, so the plan starts once we have checked the payment.</p>
       </div>
       <div className="grid gap-5 sm:grid-cols-[auto_1fr]">
-        <img src="/upi-qr.png" alt="UPI QR code" className="mx-auto h-48 w-auto rounded-xl border border-stone-200" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+        <img loading="lazy" width="192" height="192" src="/upi-qr.png" alt="UPI QR code" className="mx-auto h-48 w-auto rounded-xl border border-stone-200" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
         <dl className="space-y-3 text-sm">
           <div><dt className="text-stone-500">Pay to (UPI ID)</dt><dd className="flex flex-wrap items-center gap-2 font-medium">{upi.id} <button type="button" onClick={() => copy(upi.id)} className="text-xs font-semibold text-emerald-700 underline">Copy</button></dd></div>
           <div><dt className="text-stone-500">Amount</dt><dd className="font-medium">{rupees(r.amount)}</dd></div>
@@ -246,41 +233,6 @@ export default function Billing() {
     load();
   }, [load]);
 
-  const subscribe = async (plan) => {
-    setBusy(plan.key);
-    setNote(null);
-    try {
-      const [s] = await Promise.all([api('/api/billing/subscribe', { method: 'POST', body: { planKey: plan.key, interval } }), loadCheckout()]);
-      await new Promise((resolve) => {
-        const rz = new window.Razorpay({
-          key: s.keyId,
-          subscription_id: s.subscriptionId,
-          name: s.name,
-          description: s.description,
-          prefill: { email: s.email },
-          theme: { color: '#059669' },
-          handler: async (resp) => {
-            try {
-              setData(await api('/api/billing/verify', { method: 'POST', body: resp }));
-              api('/api/billing/invoices').then((r) => setInvoices(r.invoices)).catch(() => {});
-              setNote({ kind: 'success', text: `You are now on the ${plan.name} plan.` });
-            } catch (e) {
-              setNote({ kind: 'error', text: e.message });
-            }
-            resolve();
-          },
-          modal: { ondismiss: resolve },
-        });
-        rz.on('payment.failed', (r) => setNote({ kind: 'error', text: r?.error?.description || 'The payment failed. You have not been charged for the plan.' }));
-        rz.open();
-      });
-    } catch (e) {
-      setNote({ kind: 'error', text: e.message });
-    } finally {
-      setBusy('');
-    }
-  };
-
   const startUpi = async (plan) => {
     setBusy(plan.key);
     setNote(null);
@@ -295,19 +247,6 @@ export default function Billing() {
     }
   };
 
-  const cancel = async () => {
-    if (!await askConfirm('You keep your plan until the end of the period you paid for, and it will not renew after that.', { title: 'Cancel your subscription?', confirmLabel: 'Cancel subscription', cancelLabel: 'Keep my plan', danger: true })) return;
-    setBusy('cancel');
-    setNote(null);
-    try {
-      setData(await api('/api/billing/cancel', { method: 'POST' }));
-      setNote({ kind: 'success', text: 'Cancelled. Your plan stays until the end of the period you paid for.' });
-    } catch (e) {
-      setNote({ kind: 'error', text: e.message });
-    } finally {
-      setBusy('');
-    }
-  };
 
   if (!data) return <>{note ? <Alert>{note.text}</Alert> : <p className="text-sm text-stone-500">Loading...</p>}</>;
   const { subscription: sub, usage } = data;
@@ -321,7 +260,7 @@ export default function Billing() {
       <PageHeader title="Plan and billing" subtitle={`You are on the ${data.current.name} plan. Bulk email is paused on all plans.`} />
       <div className="space-y-5">
         {note && <Alert kind={note.kind}>{note.text}</Alert>}
-        {!data.enabled && !data.upi && <Alert kind="info">Online payments are not switched on yet. <Link to="/contact?topic=plans" className="font-semibold underline">Write to us</Link> to get a paid plan.</Alert>}
+        {!data.upi && <Alert kind="info">Online payments are not switched on yet. <Link to="/contact?topic=plans" className="font-semibold underline">Write to us</Link> to get a paid plan.</Alert>}
 
         {data.upi && (() => {
           const open = upiReqs.find((q) => q.status === 'pending' || ['submitted', 'processing'].includes(q.status));
@@ -342,24 +281,10 @@ export default function Billing() {
 
         {sub && (
           <Card className="space-y-3">
-            <h2 className="text-lg font-semibold">Your subscription</h2>
+            <h2 className="text-lg font-semibold">Your plan period</h2>
             <p className="text-sm text-stone-700">
-              {data.plans.find((p) => p.key === sub.planKey)?.name || sub.planKey}, {rupees(sub.amount)} {sub.interval === 'year' ? 'a year' : 'a month'}.{' '}
-              {sub.manual
-                ? `Paid by UPI until ${date(sub.currentEnd)}. To keep it, pay again before then and the time is added.`
-                : sub.status === 'halted' || sub.status === 'pending'
-                ? 'The last payment did not go through. Check your card or UPI, or subscribe again below.'
-                : sub.cancelAtCycleEnd
-                  ? `Cancelled. You keep the plan until ${date(sub.currentEnd)}.`
-                  : sub.currentEnd
-                    ? `Renews on ${date(sub.currentEnd)}.`
-                    : ''}
+              {data.plans.find((p) => p.key === sub.planKey)?.name || sub.planKey}, {rupees(sub.amount)} {sub.interval === 'year' ? 'a year' : 'a month'}. {sub.currentEnd && <>Access until {date(sub.currentEnd)}. Renew manually by UPI.</>}
             </p>
-            {!sub.cancelAtCycleEnd && !sub.manual && (
-              <Button variant="danger" onClick={cancel} disabled={busy === 'cancel'}>
-                {busy === 'cancel' ? 'Cancelling...' : 'Cancel subscription'}
-              </Button>
-            )}
           </Card>
         )}
 
@@ -401,8 +326,8 @@ export default function Billing() {
                   {isFree ? (
                     <p className="text-sm text-stone-500">Every new account starts here.</p>
                   ) : (
-                    <Button variant={wanted === p.key ? 'accent' : 'secondary'} className="w-full" disabled={(!data.enabled && !data.upi) || busy === p.key || same || price <= 0} onClick={() => (data.enabled ? subscribe(p) : startUpi(p))}>
-                      {busy === p.key ? 'Opening payment...' : same ? 'Current plan' : data.enabled ? `Choose ${p.name}` : renew ? `Renew ${p.name} by UPI` : `Pay for ${p.name} by UPI`}
+                    <Button variant={wanted === p.key ? 'accent' : 'secondary'} className="w-full" disabled={(!data.upi) || busy === p.key || same || price <= 0} onClick={() => startUpi(p)}>
+                      {busy === p.key ? 'Opening payment...' : same ? 'Current plan' : renew ? `Renew ${p.name} by UPI` : `Pay for ${p.name} by UPI`}
                     </Button>
                   )}
                 </div>
@@ -436,7 +361,7 @@ export default function Billing() {
         <BillingDetails initial={data.profile} />
 
         <p className="text-sm text-stone-500">
-          {data.enabled ? 'Payments go through Razorpay (UPI, cards, net banking) and renew automatically until you cancel.' : 'You pay by UPI and we confirm the payment by hand. The plan does not renew by itself: pay again before it ends.'} If you move to a different plan, the old subscription stops straight away. Read the <a href={`${API_BASE}/legal/refunds`} target="_blank" rel="noreferrer" className="font-semibold text-emerald-700 underline">refund and cancellation policy</a>. Need more than Premium? <Link to="/contact?topic=plans&plan=business" className="font-semibold text-emerald-700 underline">Ask about Business</Link>.
+          Pay by UPI and enter your transaction reference. We check the payment before activation. Plans do not renew automatically. Read the <a href="/legal/refunds" className="underline">refund policy</a>.
         </p>
       </div>
     </>

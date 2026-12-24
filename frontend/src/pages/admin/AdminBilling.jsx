@@ -188,7 +188,7 @@ function RefundForm({ invoice, onDone }) {
   const submit = async (e) => {
     e.preventDefault();
     setErr('');
-    if (!await askConfirm(`This records a refund note for ${rupees(amount || 0)} on ${invoice.number}. It cannot be undone. Send the money back from the Razorpay dashboard as well.`, { title: 'Issue refund note?', confirmLabel: 'Issue refund note', cancelLabel: 'Go back' })) return;
+    if (!await askConfirm(`This records a refund note for ${rupees(amount || 0)} on ${invoice.number}. It cannot be undone. Send the money back through the original payment method as well.`, { title: 'Issue refund note?', confirmLabel: 'Issue refund note', cancelLabel: 'Go back' })) return;
     setBusy(true);
     try {
       const r = await api(`/api/admin/billing/invoices/${invoice.id}/refund-note`, { method: 'POST', body: { amount: Number(amount), reason } });
@@ -205,7 +205,7 @@ function RefundForm({ invoice, onDone }) {
       <Input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="Reason, for example: asked within 7 days" aria-label="Reason" required />
       <Button type="submit" variant="danger" disabled={busy}>{busy ? 'Saving...' : 'Issue refund note'}</Button>
       {err && <div className="sm:col-span-3"><Alert>{err}</Alert></div>}
-      <p className="text-xs text-stone-500 sm:col-span-3">This only writes the note on the invoice and in the activity log. It does not move money: refund the payment {invoice.paymentId ? <span className="font-mono">{invoice.paymentId}</span> : ''} in the Razorpay dashboard.</p>
+      <p className="text-xs text-stone-500 sm:col-span-3">This only writes the note on the invoice and in the activity log. It does not move money: refund the payment {invoice.paymentId ? <span className="font-mono">{invoice.paymentId}</span> : ''} through the original payment method.</p>
     </form>
   );
 }

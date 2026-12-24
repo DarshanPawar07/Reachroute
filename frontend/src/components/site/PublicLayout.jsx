@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { API_BASE } from '../../api.js';
 import { PATHS, SITE } from '../../site/siteConfig.js';
 import { Logo } from '../AuthShell.jsx';
 import Icon from '../Icon.jsx';
 import { Container } from './parts.jsx';
 
 const NAV = [
+  { to: PATHS.fees, label: 'Templates' },
   { to: PATHS.features, label: 'Features' },
   { to: PATHS.pricing, label: 'Pricing' },
   { to: PATHS.about, label: 'About' },
@@ -17,6 +17,7 @@ function Header() {
   const [open, setOpen] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const { pathname } = useLocation();
+  const resource = /^\/(guides|tools)\//.test(pathname);
 
   // Looked up after the page loads, so the pre-built page and the live page start out identical.
   useEffect(() => {
@@ -47,13 +48,13 @@ function Header() {
           ) : (
             <>
               <Link to={PATHS.login} className="rounded-lg px-3 py-2 text-[0.95rem] font-medium text-stone-700 hover:text-stone-900">Log in</Link>
-              <Link to={PATHS.register} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700">Start free</Link>
+              <Link to={PATHS.register} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700">{resource ? 'Create account' : 'Start free'}</Link>
             </>
           )}
         </div>
         <button
           type="button"
-          className="grid h-10 w-10 place-items-center rounded-lg text-stone-800 hover:bg-stone-200/60 lg:hidden"
+          className="grid h-11 w-11 place-items-center rounded-lg text-stone-800 hover:bg-stone-200/60 lg:hidden"
           aria-expanded={open}
           aria-controls="mobile-menu"
           aria-label={open ? 'Close menu' : 'Open menu'}
@@ -74,7 +75,7 @@ function Header() {
               ) : (
                 <>
                   <Link to={PATHS.login} className="rounded-xl border border-stone-300 px-4 py-3 text-center text-sm font-semibold text-stone-900">Log in</Link>
-                  <Link to={PATHS.register} className="rounded-xl bg-emerald-600 px-4 py-3 text-center text-sm font-semibold text-white">Start free</Link>
+                  <Link to={PATHS.register} className="rounded-xl bg-emerald-600 px-4 py-3 text-center text-sm font-semibold text-white">{resource ? 'Create account' : 'Start free'}</Link>
                 </>
               )}
             </div>
@@ -103,17 +104,24 @@ function Footer() {
   return (
     <footer className="bg-stone-950 pb-10 pt-14 text-stone-300">
       <Container>
-        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
+        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_1fr]">
           <div>
             <Logo light />
             <p className="mt-4 max-w-xs text-[0.95rem] leading-relaxed text-stone-400">{SITE.tagline}. For people who asked to hear from you.</p>
           </div>
           <FooterColumn title="Product">
             <FLink to={PATHS.whatsapp}>Bulk WhatsApp messaging</FLink>
-            <FLink to={PATHS.email}>Bulk email (paused)</FLink>
-            <FLink to={PATHS.instagram}>Bulk Instagram (planned)</FLink>
-            <FLink to={PATHS.facebook}>Bulk Facebook (planned)</FLink>
+            <FLink to={PATHS.email}>Email (coming soon)</FLink>
+            <FLink to={PATHS.instagram}>Instagram (coming soon)</FLink>
+            <FLink to={PATHS.facebook}>Facebook (coming soon)</FLink>
             <FLink to={PATHS.pricing}>Pricing</FLink>
+          </FooterColumn>
+          <FooterColumn title="Guides and tools">
+            <FLink to={PATHS.fees}>Fee reminder templates</FLink>
+            <FLink to={PATHS.timetable}>Timetable changes</FLink>
+            <FLink to={PATHS.excel}>WhatsApp from Excel</FLink>
+            <FLink to={PATHS.generator}>Reminder generator</FLink>
+            <FLink to={PATHS.cleaner}>CSV phone cleaner</FLink>
           </FooterColumn>
           <FooterColumn title="Company">
             <FLink to={PATHS.about}>About</FLink>
@@ -122,9 +130,9 @@ function Footer() {
             <FLink to={PATHS.register}>Create an account</FLink>
           </FooterColumn>
           <FooterColumn title="Legal">
-            <li><a href={`${API_BASE}/legal/terms`} className="text-stone-300 hover:text-white hover:underline">Terms of use</a></li>
-            <li><a href={`${API_BASE}/legal/privacy`} className="text-stone-300 hover:text-white hover:underline">Privacy policy</a></li>
-            <li><a href={`${API_BASE}/legal/refunds`} className="text-stone-300 hover:text-white hover:underline">Refund and cancellation</a></li>
+            <li><a href="/legal/terms" className="text-stone-300 hover:text-white hover:underline">Terms of use</a></li>
+            <li><a href="/legal/privacy" className="text-stone-300 hover:text-white hover:underline">Privacy policy</a></li>
+            <li><a href="/legal/refunds" className="text-stone-300 hover:text-white hover:underline">Refund and cancellation</a></li>
           </FooterColumn>
         </div>
         <div className="mt-12 flex flex-col gap-2 border-t border-white/10 pt-6 text-sm text-stone-400 sm:flex-row sm:justify-between">

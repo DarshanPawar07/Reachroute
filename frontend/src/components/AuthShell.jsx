@@ -21,7 +21,7 @@ export function Logo({ light = false }) {
 
 const points = [
   'Schedule WhatsApp messages for your preferred hours.',
-  'Messages are paced to protect your number and your sender reputation.',
+  'QR-based bulk sending violates WhatsApp’s terms. Your number can be banned.',
   'See who received what, then download the report.',
 ];
 

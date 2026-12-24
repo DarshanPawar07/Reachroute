@@ -18,6 +18,9 @@ process.env.RAZORPAY_WEBHOOK_SECRET = 'fake_webhook_secret';
 
 const mongoose = (await import('mongoose')).default;
 const models = await import('../src/models.js');
+const { config: legacyConfig } = await import('../src/config.js');
+// Exercise legacy ledger fixtures with the mocked transport only.
+Object.assign(legacyConfig.razorpay, { keyId: 'rzp_test_fake', keySecret: 'fake_secret', webhookSecret: 'fake_webhook_secret' });
 const { buildApp } = await import('../src/app.js');
 const { createLimiters } = await import('../src/middleware/limits.js');
 const { setFetch } = await import('../src/billing/razorpay.js');

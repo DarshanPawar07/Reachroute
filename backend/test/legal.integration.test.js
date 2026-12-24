@@ -216,3 +216,19 @@ test('administrators can see which versions an account accepted', T, async () =>
   assert.ok(!JSON.stringify(detail.body.consents).match(/"ip"|userAgent|textHash/), 'only the facts an administrator needs');
   assert.ok(accounts);
 });
+
+test('production legal links redirect to the app while JSON stays on the API', { skip }, async () => {
+  const { isProd, appUrl } = config;
+  try {
+    config.isProd = true;
+    config.appUrl = 'https://www.reachroute.online';
+    for (const doc of ['terms','privacy','refunds']) {
+      const res = await fetch(base + '/legal/' + doc, { redirect: 'manual' });
+      assert.equal(res.status, 308);
+      assert.equal(res.headers.get('location'), config.appUrl + '/legal/' + doc);
+      assert.equal((await call('GET', '/api/legal/' + doc)).status, 200);
+    }
+  } finally {
+    Object.assign(config, { isProd, appUrl });
+  }
+});

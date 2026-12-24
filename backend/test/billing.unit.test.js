@@ -40,10 +40,10 @@ test('the starting plans pass the same checks as limits typed into the admin scr
   assert.equal(free.limits.emailLifetimeCap, 100);
   assert.equal(pro.priceMonthly, 399);
   assert.equal(pro.priceYearly, 3990);
-  assert.equal(premium.priceMonthly, 799);
-  assert.equal(premium.priceYearly, 7990);
-  assert.equal(pro.limits.monthlyCap, 5000);
-  assert.equal(premium.limits.monthlyCap, 20000);
+  assert.equal(premium.priceMonthly, 899);
+  assert.equal(premium.priceYearly, 8990);
+  assert.equal(pro.limits.monthlyCap, 3000);
+  assert.equal(premium.limits.monthlyCap, 10000);
   assert.equal(pro.limits.waHourlyCap, 40);
   assert.equal(premium.limits.waDailyCap, 500);
 });

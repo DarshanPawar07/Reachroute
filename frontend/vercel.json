@@ -1,18 +1,182 @@
 {
   "cleanUrls": false,
   "trailingSlash": false,
-  "rewrites": [{ "source": "/(.*)", "destination": "/app.html" }],
+  "rewrites": [
+    {
+      "source": "/login",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/register",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/auth/callback",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/forgot-password",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/reset-password",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/verify-email",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/invoice/:id",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/dashboard",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/whatsapp",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/whatsapp/replies",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/whatsapp/new",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/whatsapp/campaigns/:id",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/email",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/email/settings",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/email/replies",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/email/new",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/email/campaigns/:id",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/instagram",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/facebook",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/lists",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/lists/:id",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/usage",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/notifications",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/account",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/billing",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/admin",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/admin/users",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/admin/users/:id",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/admin/plans",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/admin/billing",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/admin/messages",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/admin/audit",
+      "destination": "/app.html"
+    }
+  ],
   "headers": [
     {
       "source": "/assets/(.*)",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
     },
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        }
       ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "reachroute.vercel.app"
+        }
+      ],
+      "destination": "https://www.reachroute.online/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "reachroute.online"
+        }
+      ],
+      "destination": "https://www.reachroute.online/:path*",
+      "permanent": true
     }
   ]
 }

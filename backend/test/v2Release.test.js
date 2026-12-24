@@ -62,7 +62,7 @@ test('new Razorpay plans replace stale cached prices for both periods without re
       assert.equal(result.id, 'mock_plan');
       assert.equal(plan.razorpay[interval].amount, result.amount);
     }
-    assert.deepEqual(amounts, [39900, 399000, 79900, 799000]);
+    assert.deepEqual(amounts, [39900, 399000, 89900, 899000]);
   } finally { setFetch(null); }
 });
 

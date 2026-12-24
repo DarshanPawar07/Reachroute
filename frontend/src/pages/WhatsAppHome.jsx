@@ -185,7 +185,7 @@ export default function WhatsAppHome() {
           )}
         </Card>
         <AllowanceBanner channel="whatsapp" />
-        <Alert kind="warn">This uses an unofficial WhatsApp integration. Only send to people who agreed to hear from you. WhatsApp may restrict your number.</Alert>
+        <Alert kind="warn">QR-based bulk sending violates WhatsApp’s terms and your number can be banned. Message only recipients who consented. Honour STOP requests.</Alert>
         <CampaignTable kind="whatsapp" />
       </div>
     </>

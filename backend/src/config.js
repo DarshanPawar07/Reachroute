@@ -93,12 +93,9 @@ export const config = {
   // ---- plans and billing ----
   // The plan every new account starts on (a plan key made in Admin > Plans). Empty = new accounts use the platform defaults.
   defaultPlanKey: (process.env.DEFAULT_PLAN_KEY ?? 'free').trim().toLowerCase(),
-  // Razorpay recurring billing. Payments are switched on only when both the key id and the key secret are set.
-  // The webhook secret is the one typed into Razorpay > Settings > Webhooks; the address to give it is PUBLIC_URL + /api/billing/webhook
+  // Historical payment records remain readable. Production only accepts manual UPI.
   razorpay: {
-    keyId: process.env.RAZORPAY_KEY_ID || '',
-    keySecret: process.env.RAZORPAY_KEY_SECRET || '',
-    webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
+    keyId: '', keySecret: '', webhookSecret: '',
   },
   // Paying by UPI by hand (no payment company): the customer pays this UPI ID, you confirm it in Admin > Billing. Off when UPI_ID is empty.
   upi: {

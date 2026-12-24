@@ -113,7 +113,7 @@ function TermsBanner() {
               .map((d, i) => (
                 <span key={d.doc}>
                   {i > 0 && ' and the '}
-                  <a href={`${API_BASE}/legal/${d.doc}`} target="_blank" rel="noreferrer" className="underline">
+                  <a href="/legal/${d.doc}" target="_blank" rel="noreferrer" className="underline">
                     {d.title}
                   </a>
                 </span>

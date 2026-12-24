@@ -5,7 +5,10 @@ import path from 'node:path';
 
 const sitemap = await readFile('dist/sitemap.xml', 'utf8');
 const urls = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(m => new URL(m[1]).pathname);
-assert.ok(urls.length >= 9);
+assert.ok(urls.length >= 14);
+const hidden = ['bulk-facebook-messaging','bulk-instagram-messaging','bulk-email-sending'].map(slug => '/features/' + slug);
+assert.ok(hidden.every(path => !urls.includes(path)));
+urls.push(...hidden);
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
 try {
   for (const width of [320, 844, 1366]) {
@@ -28,10 +31,10 @@ try {
       await page.goto('https://staging.invalid' + url);
       if (url === '/pricing') {
         const copy = await page.locator('body').innerText();
-        for (const price of ['₹399', '₹799', '₹3,990', '₹7,990']) assert.ok(copy.includes(price), price);
+        for (const price of ['₹399', '₹899', '₹3,990', '₹8,990']) assert.ok(copy.includes(price), price);
         assert.doesNotMatch(copy, /100 emails|₹699|₹1,499/i);
       }
-      if (url === '/features/bulk-email-sending') await page.getByRole('heading', { name: 'Bulk email is paused' }).waitFor();
+      if (hidden.includes(url)) assert.match(await page.locator('meta[name=robots]').getAttribute('content'), /noindex/);
       if (mobile) {
         await page.getByLabel('Open menu').tap();
         await page.locator('#mobile-menu a[href="/login"]').tap({ trial: true });

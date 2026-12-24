@@ -133,8 +133,8 @@ export default function Login({ initialMode = 'login' }) {
               <input type="checkbox" className="mt-1" checked={accepted} onChange={(e) => { setAccepted(e.target.checked); setErrors((x) => ({ ...x, terms: undefined })); }} />
               <span>
                 I agree to the{' '}
-                <a href={`${API_BASE}/legal/terms`} target="_blank" rel="noreferrer" className="font-medium underline">Terms of Service</a> and the{' '}
-                <a href={`${API_BASE}/legal/privacy`} target="_blank" rel="noreferrer" className="font-medium underline">Privacy Policy</a>.
+                <a href="/legal/terms" target="_blank" rel="noreferrer" className="font-medium underline">Terms of Service</a> and the{' '}
+                <a href="/legal/privacy" target="_blank" rel="noreferrer" className="font-medium underline">Privacy Policy</a>.
               </span>
             </label>
             {errors.terms && <p role="alert" className="mt-1.5 text-[0.85rem] text-red-700">{errors.terms}</p>}

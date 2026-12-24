@@ -29,7 +29,7 @@ export default function Contact() {
             )}
             <div>
               <h2 className="text-xl font-semibold">Getting a paid plan</h2>
-              <p className="mt-2 leading-relaxed text-stone-600">Choose “A paid plan or pricing”, say which plan you want, and we reply with the amount and how to pay.</p>
+              <p className="mt-2 leading-relaxed text-stone-600">Choose a plan in Billing, pay by UPI and submit your transaction reference. Contact us if your payment has not been matched.</p>
             </div>
             <div>
               <h2 className="text-xl font-semibold">Already a customer?</h2>

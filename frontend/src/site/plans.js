@@ -4,8 +4,8 @@
 // backend/src/plans/defaults.js. If you change a plan in Admin > Plans, change it here too (and rebuild the site).
 // The Billing page inside the app (after login) always shows the live prices and limits.
 //
-// Free is a one-time allowance that never refills. Pro and Premium are paid every month or every year through Razorpay.
-// Business is arranged by email.
+// Free is a one-time allowance that never refills. Pro and Premium are paid every month or every year by UPI.
+// UPI payments are confirmed manually.
 
 export const CURRENCY = 'INR';
 
@@ -41,7 +41,7 @@ export const PLANS = [
     blurb: 'For a shop, a class or a freelancer who messages customers every week.',
     cta: { label: 'Choose Pro', to: '/billing?plan=pro' },
     limits: {
-      included: '5,000 messages a month',
+      included: '3,000 messages a month',
       whatsappPerDay: '200',
       whatsappPerHour: '40',
       whatsappUpload: '200 contacts',
@@ -50,19 +50,19 @@ export const PLANS = [
       templates: '50',
       attachments: '16 MB on WhatsApp',
     },
-    highlights: ['5,000 messages a month', '200 WhatsApp a day', '3 campaigns running at once', 'Cancel any time'],
+    highlights: ['3,000 messages a month', '200 WhatsApp a day', '3 campaigns running at once', 'Manual UPI renewal'],
   },
   {
     key: 'premium',
     name: 'Premium',
-    price: 799,
-    priceLabel: '₹799',
+    price: 899,
+    priceLabel: '₹899',
     period: 'a month',
-    yearlyLabel: '₹7,990 a year (2 months free)',
+    yearlyLabel: '₹8,990 a year (2 months free)',
     blurb: 'For teams that run several campaigns a week.',
     cta: { label: 'Choose Premium', to: '/billing?plan=premium' },
     limits: {
-      included: '20,000 messages a month',
+      included: '10,000 messages a month',
       whatsappPerDay: '500',
       whatsappPerHour: '60',
       whatsappUpload: '500 contacts',
@@ -71,20 +71,9 @@ export const PLANS = [
       templates: '200',
       attachments: '16 MB on WhatsApp',
     },
-    highlights: ['20,000 messages a month', '500 WhatsApp a day', '10 campaigns running at once', 'Cancel any time'],
+    highlights: ['10,000 messages a month', '500 WhatsApp a day', '10 campaigns running at once', 'Manual UPI renewal'],
   },
-  {
-    key: 'business',
-    name: 'Business',
-    price: null,
-    priceLabel: 'Custom',
-    period: 'priced to your volume',
-    yearlyLabel: null,
-    blurb: 'Several numbers, higher volumes, or Instagram and Facebook when they arrive.',
-    cta: { label: 'Talk to us', to: '/contact?topic=plans&plan=business' },
-    limits: null,
-    highlights: ['Limits set for your volume', 'Help with setup and sender reputation', 'First in line for Instagram and Facebook'],
-  },
+
 ];
 
 /** Rows of the comparison table on the Pricing page. */

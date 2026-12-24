@@ -2,10 +2,9 @@
 
 /** The address of the live site, like https://reachroute.in. Needed for canonical links, social previews and the sitemap. */
 export function siteOrigin(env) {
-  const raw = env.VITE_SITE_URL || (env.VERCEL_PROJECT_PRODUCTION_URL && `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`) || env.URL || '';
-  if (!raw) return { origin: 'https://example.com', guessed: true };
+  const raw = env.VITE_SITE_URL || 'https://www.reachroute.online';
   const withScheme = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-  return { origin: withScheme.replace(/\/+$/, ''), guessed: false };
+  return { origin: withScheme.replace(/\/+$/, '') };
 }
 
 const START = '<!--seo-head-start-->';

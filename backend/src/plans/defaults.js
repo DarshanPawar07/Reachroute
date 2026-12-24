@@ -29,7 +29,7 @@ export const DEFAULT_PLANS = [
     priceMonthly: 399,
     priceYearly: 3990,
     limits: {
-      waDailyCap: 200, waHourlyCap: 40, emailDailyCap: 400, monthlyCap: 5000,
+      waDailyCap: 200, waHourlyCap: 40, emailDailyCap: 400, monthlyCap: 3000,
       maxActiveCampaigns: 3, waMaxUpload: 200, emailMaxUpload: 500,
       maxLists: 20, maxListContacts: 5000, maxTemplates: 50,
       waAttachmentMb: 16, emailAttachmentMb: 10, storageMb: 200,
@@ -40,10 +40,10 @@ export const DEFAULT_PLANS = [
     name: 'Premium',
     tagline: 'For teams that send every day.',
     sortOrder: 30,
-    priceMonthly: 799,
-    priceYearly: 7990,
+    priceMonthly: 899,
+    priceYearly: 8990,
     limits: {
-      waDailyCap: 500, waHourlyCap: 60, emailDailyCap: 1000, monthlyCap: 20000,
+      waDailyCap: 500, waHourlyCap: 60, emailDailyCap: 1000, monthlyCap: 10000,
       maxActiveCampaigns: 10, waMaxUpload: 500, emailMaxUpload: 2000,
       maxLists: 100, maxListContacts: 20000, maxTemplates: 200,
       waAttachmentMb: 16, emailAttachmentMb: 20, storageMb: 1000,
@@ -63,7 +63,18 @@ export async function ensureDefaultPlans(planStore = Plan) {
         { $set: { priceMonthly: plan.priceMonthly, priceYearly: plan.priceYearly, v2PricingApplied: true } }
       );
     }
-    const r = await planStore.updateOne({ key: plan.key }, { $setOnInsert: { ...plan, v2PricingApplied: true } }, { upsert: true });
+    // Update only known default rates and caps. Preserve custom admin limits.
+    if (old) {
+      const previous = plan.key === 'pro' ? 399 : 799;
+      const cap = plan.key === 'pro' ? 5000 : 20000;
+      await planStore.updateOne(
+        { key: plan.key, upiPricingApplied: { $ne: true }, priceMonthly: { $in: [previous, plan.priceMonthly] },
+          priceYearly: { $in: [previous * 10, plan.priceYearly] }, 'limits.monthlyCap': cap },
+        { $set: { priceMonthly: plan.priceMonthly, priceYearly: plan.priceYearly,
+          'limits.monthlyCap': plan.limits.monthlyCap, upiPricingApplied: true } }
+      );
+    }
+    const r = await planStore.updateOne({ key: plan.key }, { $setOnInsert: { ...plan, v2PricingApplied: true, upiPricingApplied: true } }, { upsert: true });
     if (r.upsertedCount) made.push(plan.key);
   }
   return made;

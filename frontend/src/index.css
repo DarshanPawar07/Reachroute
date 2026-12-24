@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@font-face { font-family: "Figtree"; src: url("@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2") format("woff2"); font-weight: 400 800; font-display: swap; }
+@font-face { font-family: "Bricolage Grotesque"; src: url("@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2") format("woff2"); font-weight: 400 800; font-display: swap; }
 
 /*
   Colors and fonts for the whole app. The "stone" greys are tuned to a cool green-ink, and "emerald" is the
@@ -220,4 +222,12 @@
 @media (max-width: 24rem) {
   input[type="file"]::file-selector-button { margin-right: .4rem; padding-inline: .65rem; }
   #app-menu nav a { font-size: .8125rem; }
+}
+
+/* Long policy text and pasteable examples must wrap on narrow screens. */
+#main { min-width: 0; overflow-wrap: anywhere; }
+#main input, #main select, #main textarea { max-width: 100%; }
+#main section { scroll-margin-top: 6rem; }
+@media (max-width: 640px) {
+  #main button, #main input, #main select { min-height: 44px; }
 }

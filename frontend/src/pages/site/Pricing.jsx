@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import { API_BASE } from '../../api.js';
 import CtaBand from '../../components/site/CtaBand.jsx';
 import Faq from '../../components/site/Faq.jsx';
 import { CompareTable, IncludedList, PlanCards } from '../../components/site/PlansTable.jsx';
@@ -16,7 +15,7 @@ export default function Pricing() {
           <Breadcrumbs items={pageFor(PATHS.pricing).crumbs} />
           <H1 className="max-w-3xl">Free to start. Pay when your volume grows.</H1>
           <Lead className="mt-6">
-            Bulk email is paused on all plans. The free plan gives you 50 WhatsApp messages to try it with, and every feature is included. Pro and Premium add monthly volume, daily limits and bigger lists. There are no per-message fees.
+            WhatsApp only. The free plan gives you 50 WhatsApp messages to try it with, with no automatic renewal. Pro and Premium add monthly volume, daily limits and bigger lists. There are no per-message fees.
           </Lead>
         </Container>
       </section>
@@ -24,7 +23,7 @@ export default function Pricing() {
       <Section tone="soft" label="Plans" className="!pt-12 sm:!pt-16">
         <PlanCards />
         <p className="mt-6 max-w-3xl text-[0.95rem] leading-relaxed text-stone-600">
-          Pro and Premium are paid every month or every year through Razorpay (UPI, cards and net banking). Cancel any time and keep the plan until the period you paid for ends. Need more? <Link to={`${PATHS.contact}?topic=plans&plan=business`} className="font-semibold text-emerald-700 underline">Talk to us about Business</Link>. Prices are in Indian rupees. Read the <a href={`${API_BASE}/legal/refunds`} className="font-semibold text-emerald-700 underline">refund and cancellation policy</a>.
+          Pay in rupees by UPI. Submit the transaction reference in Billing. We verify each payment manually before activation. Renew only when you choose. <Link to={PATHS.refunds} className="underline">Refund policy</Link>
         </p>
       </Section>
 

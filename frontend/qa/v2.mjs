@@ -24,12 +24,17 @@ try {
       if (url.endsWith('/forgot-password') && offline) return route.fulfill({ status: 503, json: {
         error: 'Password recovery is temporarily unavailable. Please contact support.', code: 'recovery_unavailable',
       } });
+      if (url === '/api/billing/upi/request') {
+        assert.deepEqual(req.postDataJSON(), { planKey: 'premium', interval: 'year' });
+        return route.fulfill({ json: {} });
+      }
+      if (url === '/api/billing/upi') return route.fulfill({ json: { requests: [] } });
       if (url === '/api/billing') return route.fulfill({ json: {
-        enabled: true, current: { key: 'free', name: 'Free' }, profile: {},
+        enabled: false, upi: { id: 'demo@test', name: 'Test' }, current: { key: 'free', name: 'Free' }, profile: {},
         usage: { lifetime: { whatsapp: { used: 0, cap: 50 } }, month: { cap: 0 } },
-        plans: [['pro','Pro',399],['premium','Premium',799]].map(([key,name,priceMonthly]) => ({
+        plans: [['pro','Pro',399],['premium','Premium',899]].map(([key,name,priceMonthly]) => ({
           key, name, priceMonthly, priceYearly: priceMonthly * 10, limits: {
-            monthlyCap: 5000, waDailyCap: 200, waHourlyCap: 40, maxActiveCampaigns: 3, waMaxUpload: 200,
+            monthlyCap: key === 'pro' ? 3000 : 10000, waDailyCap: key === 'pro' ? 200 : 500, waHourlyCap: 40, maxActiveCampaigns: 3, waMaxUpload: 200,
             maxLists: 20, maxListContacts: 5000, maxTemplates: 50, waAttachmentMb: 16,
           },
         })),
@@ -77,7 +82,12 @@ try {
     await page.goto(root + '/billing');
     await page.getByText('Yearly', { exact: true }).click();
     const text = await page.locator('body').innerText();
-    for (const rate of ['₹3,990','₹7,990']) assert.ok(text.includes(rate));
+    for (const rate of ['₹3,990','₹8,990']) assert.ok(text.includes(rate));
+    assert.doesNotMatch(text, /razorpay|checkout/i);
+    await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/billing/upi/request')),
+      page.getByText('Pay for Premium by UPI').click(),
+    ]);
     await fits();
     assert.deepEqual(errors, []);
     await page.close();
