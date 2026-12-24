@@ -1,3 +1,4 @@
+import { sendSystemEmail } from './systemMail.js';
 import { config } from '../config.js';
 import { getSender } from '../email/mailer.js';
 import { Notification, User } from '../models.js';
@@ -18,16 +19,20 @@ async function emailOwner(userId, alert) {
   });
   if (recent) return;
 
-  const [user, sender] = await Promise.all([User.findById(userId).select('email').lean(), getSender(userId, { allowUnverified: true })]); // an alert goes to the owner's own address, so the "from" check does not apply
-  if (!user || !sender) return;
+  const [user, sender] = await Promise.all([
+    User.findById(userId).select('email emailVerified').lean(),
+    config.bulkEmailEnabled ? getSender(userId, { allowUnverified: true }) : null,
+  ]);
+  if (!user || (config.isProd && user.emailVerified === false) || (!sender && !config.platformSmtp && !config.resendApiKey)) return;
 
   const link = alert.link ? `\n\nOpen it here: ${frontendUrl()}${alert.link}` : '';
-  await sender.transport.sendMail({
-    from: sender.from,
+  const mail = {
     to: user.email,
     subject: `[Reachroute] ${alert.title}`,
     text: `${alert.message}${link}\n\nYou get this email because alerts are switched on for this app.`,
-  });
+  };
+  if (sender) await sender.transport.sendMail({ ...mail, from: sender.from });
+  else await sendSystemEmail(mail);
   await Notification.updateOne({ _id: alert._id }, { $set: { emailed: true } });
 }
 

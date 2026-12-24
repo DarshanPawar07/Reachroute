@@ -52,7 +52,8 @@ router.get('/', async (req, res) => {
       remainingToday: waRemaining,
     },
     email: {
-      configured: Boolean(smtp) || Boolean(config.platformSmtp),
+      configured: config.bulkEmailEnabled && (Boolean(smtp) || Boolean(config.platformSmtp)),
+      paused: !config.bulkEmailEnabled,
       sentLast24h: emailSent,
       dailyCap: own.emailDailyCap,
       remainingToday: emailRemaining,

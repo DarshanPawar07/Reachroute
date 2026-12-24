@@ -1,3 +1,4 @@
+import { config } from '../config.js';
 import { EmailRecipient, Recipient, User } from '../models.js';
 import { bad } from '../utils/http.js';
 import { resolveLimits } from './limits.js';
@@ -29,7 +30,8 @@ export async function usageOf(userId, limits) {
     ]);
     out.lifetime[channel] = { sent: Math.max(user?.sentTotals?.[channel] || 0, sentEver), queued };
     out.month.sent += sentMonth;
-    out.month.queued += queued;
+    // Paused mail cannot be dispatched. Keep actual historical sends in the rolling total.
+    if (channel !== 'email' || config.bulkEmailEnabled) out.month.queued += queued;
   }
   return out;
 }

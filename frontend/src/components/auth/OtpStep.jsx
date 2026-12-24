@@ -13,7 +13,7 @@ const RESEND_SECONDS = 60;
 export default function OtpStep({ email, token, sendNow = false, onVerified, onBack }) {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
-  const [note, setNote] = useState(sendNow ? '' : `We sent a 6-digit code to ${email}.`);
+  const [note, setNote] = useState(sendNow ? '' : `Check ${email} for a 6-digit code.`);
   const [busy, setBusy] = useState(false);
   const [wait, setWait] = useState(sendNow ? 0 : RESEND_SECONDS);
   const started = useRef(false);
@@ -33,7 +33,7 @@ export default function OtpStep({ email, token, sendNow = false, onVerified, onB
       setWait(RESEND_SECONDS);
     } catch (err) {
       if (err.code === 'cooldown') {
-        setNote(`A code was sent to ${email} a moment ago. Check your inbox and spam folder.`);
+        setNote(`A code was requested for ${email} a moment ago. Check your inbox and spam folder.`);
         setWait(RESEND_SECONDS);
       } else setError(err.message);
     }

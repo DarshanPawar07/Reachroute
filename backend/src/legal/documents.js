@@ -8,10 +8,10 @@ import { config } from '../config.js';
  * These are a sound starting point written for how this service really works. They are not legal advice:
  * have a lawyer who knows your country's rules read them before you open the service to the public.
  */
-export const VERSIONS = { terms: '2026-10-27', privacy: '2026-10-27' };
+export const VERSIONS = { terms: '2026-12-24', privacy: '2026-12-24' };
 export const DOC_NAMES = Object.keys(VERSIONS);
 // Pages anyone can read but nobody has to accept (they are linked from Terms).
-export const INFO_DOCS = { refunds: '2026-10-27' };
+export const INFO_DOCS = { refunds: '2026-12-24' };
 export const PAGE_DOCS = [...DOC_NAMES, ...Object.keys(INFO_DOCS)];
 
 const days = (n) => (n > 0 ? `${n} days` : 'until the account is deleted');
@@ -22,7 +22,7 @@ function terms() {
     title: 'Terms of Service',
     sections: [
       { heading: '1. The service', paragraphs: [
-        `${who} ("we", "us") provides a tool to send emails and WhatsApp messages to people you choose, in bulk (the "Service"). By creating an account or using the Service you agree to these Terms. If you do not agree, do not use it.`,
+        `${who} ("we", "us") provides a tool to send WhatsApp messages to people you choose, in bulk (the "Service"). By creating an account or using the Service you agree to these Terms. If you do not agree, do not use it.`,
         'You must be at least 18 years old and able to enter into a contract.',
       ] },
       { heading: '2. Your account', paragraphs: [
@@ -36,7 +36,7 @@ function terms() {
         'WhatsApp is linked by scanning a QR code, the way WhatsApp Web works. This is not an official WhatsApp business connection. WhatsApp may restrict or ban a number that sends many messages, especially to people who did not expect them. We slow sending down and offer safety checks, but we cannot promise your number will not be restricted. Using the Service for WhatsApp is at your own risk, and we advise against using a number you cannot afford to lose.',
       ] },
       { heading: '5. Email', paragraphs: [
-        'Emails are sent through the mail server (SMTP) that you set up. Your sender reputation depends on your list quality, your domain settings (SPF, DKIM and DMARC) and your mail provider\'s rules. You must follow your provider\'s terms as well as these.',
+        'Bulk email campaigns and mailbox polling are paused. Account verification, password recovery and service notices may still use email.',
       ] },
       { heading: '6. Limits and plans', paragraphs: [
         'Each account has limits, such as messages per day, saved lists and unfinished campaigns. They depend on your plan and may be changed by us. You can see yours in the app. The free plan gives a one-time allowance of messages that is not refilled.',
@@ -91,7 +91,7 @@ function privacy() {
         'To run your campaigns and keep the Service safe and working: signing you in, sending your messages, respecting opt-outs, limiting abuse, finding faults, and answering your questions. We do not sell your information or your recipients\' information, and we do not use it for advertising.',
       ] },
       { heading: '5. Who else sees it', paragraphs: [
-        'Your messages go through the services needed to deliver them: your own mail server for email, and WhatsApp for WhatsApp messages. Our hosting and database providers store the data for us. Payments are handled by Razorpay, which receives the details you enter to pay and tells us whether the payment worked; we never see or store your full card or bank details. An administrator of the Service can see account details and counts for support and safety; they cannot read your message texts, passwords or mail server passwords. We share information with authorities only when the law requires it.',
+        'WhatsApp handles WhatsApp messages. For account and service emails, our configured provider (Resend or an SMTP provider) receives your email address and the message content. Our hosting and database providers store the data for us. Payments are handled by Razorpay, which receives the details you enter to pay and tells us whether the payment worked; we never see or store your full card or bank details. An administrator of the Service can see account details and counts for support and safety; they cannot read your message texts, passwords or mail server passwords. We share information with authorities only when the law requires it.',
       ] },
       { heading: '6. How long we keep it', paragraphs: [
         `Message records are deleted ${days(config.retentionDays)} after they are finished. Action records (the audit log) are deleted after ${days(config.auditRetentionDays)}. Your account and lists stay until you ask us to delete them. Invoices and payment records are kept for as long as tax and accounting law requires, even if you delete your account. Backups are rotated and may hold deleted data for a short while.`,
@@ -141,7 +141,7 @@ function refunds() {
         'Refunds go back to the card, UPI account or bank you paid with, through Razorpay. They usually reach you in 5 to 7 working days, depending on your bank.',
       ] },
       { heading: '6. Failed or stopped payments', paragraphs: [
-        'If a renewal fails, we email you and Razorpay retries for a few days. If it still fails, the plan ends and the account moves back to the free limits. Nothing is charged after that unless you subscribe again.',
+        'If a renewal fails, check your billing page. Razorpay retries for a few days. If it still fails, the plan ends and the account moves back to the free limits. Nothing is charged after that unless you subscribe again.',
       ] },
       { heading: '7. Contact', paragraphs: [`Questions about a payment or a refund: ${contact}. Please include the email address of your account and the date of the payment.`] },
     ],

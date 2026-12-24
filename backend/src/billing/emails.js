@@ -10,8 +10,8 @@ const sign = `\n\nReachroute\n${config.legalContactEmail ? `Questions? Write to 
 
 async function send(userId, subject, body) {
   try {
-    const user = await User.findById(userId).select('email').lean();
-    if (!user) return;
+    const user = await User.findById(userId).select('email emailVerified').lean();
+    if (!user || (config.isProd && user.emailVerified === false)) return;
     await sendSystemEmail({ to: user.email, subject, text: `${body}${sign}` });
   } catch (err) {
     log.warn({ err: err.message, subject }, 'could not send a billing email'); // an email problem must never undo a payment

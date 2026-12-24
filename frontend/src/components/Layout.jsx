@@ -41,7 +41,7 @@ function VerifyBanner() {
       .catch(() => {});
   }, []);
 
-  if (!me || me.user.emailVerified) return null;
+  if (!me || !me.verificationRequired || me.user.emailVerified) return null;
 
   const resend = async () => {
     setBusy(true);
@@ -62,7 +62,7 @@ function VerifyBanner() {
       <Alert kind="warn">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span>
-            Please confirm your email address ({me.user.email}). We sent you a link when you signed up.
+            Please confirm your email address ({me.user.email}).
             {me.verificationRequired && ' You cannot start campaigns until you do.'}
           </span>
           <Button variant="secondary" disabled={busy} onClick={resend}>

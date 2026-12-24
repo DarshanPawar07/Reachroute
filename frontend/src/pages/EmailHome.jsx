@@ -7,7 +7,7 @@ export default function EmailHome() {
       <PageHeader
         title="Email history"
         subtitle="Bulk email is paused on all plans. You can still review campaigns, export reports and cancel pending work."
-        actions={<LinkButton to="/email/settings" variant="secondary">Email settings</LinkButton>}
+        actions={<LinkButton to="/email/settings" variant="secondary">Saved connections</LinkButton>}
       />
       <CampaignTable kind="email" />
     </>

@@ -11,7 +11,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const URI = process.env.TEST_MONGO_URI;
 if (URI && !/test/i.test(URI)) throw new Error('TEST_MONGO_URI must contain "test"');
 const skip = URI ? false : 'set TEST_MONGO_URI to a throw-away database to run these tests';
-process.env.SMTP_HOST ??= 'smtp.test.invalid';
+process.env.SMTP_HOST = 'smtp.test.invalid';
 process.env.SMTP_FROM_EMAIL ??= 'no-reply@test.invalid';
 process.env.ALERT_EMAILS = 'false';
 

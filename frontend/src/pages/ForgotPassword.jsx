@@ -39,8 +39,8 @@ export default function ForgotPassword() {
     >
       {sent ? (
         <div className="space-y-4">
-          <Alert kind="success">A reset link is on its way to <strong>{sent}</strong>. It works for 1 hour.</Alert>
-          <p className="text-sm leading-relaxed text-stone-600">Nothing arrived? Look in your spam folder, wait a minute, and ask again.</p>
+          <Alert kind="success">If an account exists for <strong>{sent}</strong>, check your inbox for a reset link. Links expire after one hour.</Alert>
+          <p className="text-sm leading-relaxed text-stone-600">Nothing arrived? Look in your spam folder, wait a minute, and try again. If the problem continues, contact support.</p>
           <button type="button" onClick={() => { setSent(''); setError({}); }} className="text-sm font-semibold text-emerald-700 hover:underline">Use a different email</button>
         </div>
       ) : (

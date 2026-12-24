@@ -4,7 +4,7 @@ import { logger } from './logger.js';
 
 const log = logger.child({ mod: 'systemMail' });
 
-/** Emails the app itself sends (password reset, verification). They go through the platform SMTP (SMTP_HOST). */
+/** Emails the app itself sends (password reset, verification). HTTPS is preferred when configured. */
 let transport = null;
 const getTransport = () => {
   if (!transport) {
@@ -19,14 +19,24 @@ export const outbox = [];
 
 /**
  * Send one plain-text email.
- * Returns { sent: true } when it went to the SMTP server. With no platform SMTP it returns { sent: false }:
+ * Returns { sent: true } on provider acceptance. Without a provider it returns { sent: false }:
  * in development the message (with its link) is printed to the backend terminal so you can still click it.
- * Throws if the SMTP server refuses the message.
+ * Throws on provider failure.
  */
 export async function sendSystemEmail({ to, subject, text }) {
+  if (config.resendApiKey) {
+    // A timed-out request may already have been accepted. Never retry via SMTP.
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+      headers: { Authorization: 'Bearer ' + config.resendApiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: 'ReachRoute <' + config.transactionalFrom + '>', to: [to], subject, text }),
+    });
+    if (!response.ok || !(await response.json())?.id) throw new Error('Transactional email rejected (' + response.status + ')');
+    return { sent: true };
+  }
   const smtp = config.platformSmtp;
   if (!smtp) {
-    outbox.push({ to, subject, text, at: Date.now() });
+    if (!config.isProd) outbox.push({ to, subject, text, at: Date.now() });
     if (outbox.length > 20) outbox.shift();
     if (config.isProd) log.warn({ subject }, 'no platform SMTP configured (SMTP_HOST): email not sent');
     else log.info(`\n---- email (not sent: SMTP_HOST is not set) ----\nTo: ${to}\nSubject: ${subject}\n\n${text}\n------------------------------------------------\n`);

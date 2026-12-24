@@ -107,7 +107,7 @@ function UpiRequests({ onChanged }) {
   const [busy, setBusy] = useState('');
   const { data, error, reload } = useList('/api/admin/billing/upi-requests', { status }, page);
   const confirm = async (r) => {
-    if (!await askConfirm(`Open your UPI or bank app first. Is there a payment of ${rupees(r.amount)} with transaction id ${r.utr || '(none given)'} and note ${r.reference}? Confirming switches ${r.email} to ${r.planKey} for one ${r.interval === 'year' ? 'year' : 'month'} and emails them an invoice.`, { title: 'Confirm this payment?', confirmLabel: 'Payment received, confirm', cancelLabel: 'Go back' })) return;
+    if (!await askConfirm(`Open your UPI or bank app first. Is there a payment of ${rupees(r.amount)} with transaction id ${r.utr || '(none given)'} and note ${r.reference}? Confirming switches ${r.email} to ${r.planKey} for one ${r.interval === 'year' ? 'year' : 'month'} and makes their invoice available in Billing.`, { title: 'Confirm this payment?', confirmLabel: 'Payment received, confirm', cancelLabel: 'Go back' })) return;
     setBusy(r.id);
     setMsg(null);
     try {

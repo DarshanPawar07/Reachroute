@@ -29,7 +29,7 @@ export function imapRouter({ settingsWrite, imapCheck } = {}) {
 
   router.get('/', async (req, res) => {
     const s = await ImapSettings.findOne({ userId: req.userId }).lean();
-    res.json({ settings: view(s), providers: IMAP_PROVIDERS, available: config.imapReplies, pollSeconds: config.imapPollSeconds });
+    res.json({ settings: view(s), providers: IMAP_PROVIDERS, available: config.bulkEmailEnabled && config.imapReplies, pollSeconds: config.imapPollSeconds });
   });
 
   // Saving proves the login first, so a wrong password is found now and not after a silent failure.

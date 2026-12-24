@@ -562,12 +562,14 @@ export function createEngine(channel) {
 
     const abandoned = await Campaign.find({ status: 'preparing', createdAt: { $lt: new Date(Date.now() - 10 * 60_000) } }).select('_id').lean();
     for (const c of abandoned) {
+      const removed = await Campaign.findOneAndDelete({ _id: c._id, status: 'preparing' });
+      if (!removed) continue;
       await Recipient.deleteMany({ campaignId: c._id });
-      await Campaign.deleteOne({ _id: c._id, status: 'preparing' });
+      if (removed.listClaim) await ListContact.updateMany({ reservation: removed.listClaim }, { $unset: { reservation: 1 } });
     }
 
     // Repair cancellations that were interrupted before pending rows were reconciled.
-    const unfinished = await Recipient.distinct('campaignId', { status: 'pending', scheduledFor: null });
+    const unfinished = await Recipient.distinct('campaignId', { status: 'pending', ...(name === 'email' && !config.bulkEmailEnabled ? {} : { scheduledFor: null }) });
     const cancelled = await Campaign.find({ _id: { $in: unfinished }, status: 'cancelled' }).select('_id').lean();
     for (const c of cancelled) await skipCancelled(c._id);
 
@@ -583,7 +585,7 @@ export function createEngine(channel) {
         if (orphaned.length) await ListContact.updateMany({ reservation: { $in: orphaned } }, { $unset: { reservation: 1 } });
       }
     }
-    await repairUnscheduled();
+    if (name !== 'email' || config.bulkEmailEnabled) await repairUnscheduled();
   }
 
   let lastRepair = 0;
@@ -620,14 +622,15 @@ export function createEngine(channel) {
     log.info({ campaigns: ids.length }, 'purged old campaigns');
   }
 
-  function start() {
-    if (name === 'email' && !config.bulkEmailEnabled) return;
+  function start({ dispatch = true } = {}) {
+    if (timers.length) return;
     stopping = false;
     const every = (fn, ms, label) =>
       timers.push(setInterval(() => fn().catch((err) => log.error({ err }, `${label} failed`)), ms));
-    every(tick, config.dispatchIntervalMs, 'dispatch');
+    if (dispatch && (name !== 'email' || config.bulkEmailEnabled)) every(tick, config.dispatchIntervalMs, 'dispatch');
     every(reap, 60_000, 'reaper');
     every(purgeOld, 60 * 60_000, 'purge');
+    if (name === 'email') purgeOld().catch((err) => log.error({ err }, 'initial purge failed'));
     reap().catch((err) => log.error({ err }, 'initial reap failed'));
   }
 

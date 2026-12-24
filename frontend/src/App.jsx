@@ -13,7 +13,7 @@ const Login = lazy(() => import('./pages/Login.jsx'));
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const WhatsAppHome = lazy(() => import('./pages/WhatsAppHome.jsx'));
 const EmailHome = lazy(() => import('./pages/EmailHome.jsx'));
-const EmailSettings = lazy(() => import('./pages/EmailSettings.jsx'));
+const SavedConnections = lazy(() => import('./pages/SavedConnections.jsx'));
 const ComingSoon = lazy(() => import('./pages/ComingSoon.jsx'));
 const Replies = lazy(() => import('./pages/Replies.jsx'));
 const NewCampaign = lazy(() => import('./pages/NewCampaign.jsx'));
@@ -96,7 +96,7 @@ export default function App() {
             <Route path="whatsapp/campaigns/:id" element={<CampaignDetail kind="whatsapp" />} />
 
             <Route path="email" element={<EmailHome />} />
-            <Route path="email/settings" element={<EmailSettings />} />
+            <Route path="email/settings" element={<SavedConnections />} />
             <Route path="email/replies" element={<Replies kind="email" />} />
             <Route path="email/new" element={<Navigate to="/email" replace />} />
             <Route path="email/campaigns/:id" element={<CampaignDetail kind="email" />} />

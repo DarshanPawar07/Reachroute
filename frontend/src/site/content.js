@@ -45,7 +45,7 @@ export const PRICING_FAQ = [
   },
   { q: 'How do I pay for a paid plan?', a: 'Choose Pro or Premium on the Plan and billing page and pay with Razorpay: UPI, cards or net banking. It renews every month or every year until you cancel. The yearly price is two months cheaper.' },
   { q: 'Can I get a refund?', a: 'If you are not satisfied with a new paid plan, write to us within 7 days of your first payment. The full policy, including cancelling and changing plans, is on the refund and cancellation page.' },
-  { q: 'Do I get an invoice?', a: 'Yes. After every payment you can open and print an invoice from the Plan and billing page, and we email you a payment confirmation. You can add your business name, address and GSTIN before you pay so they appear on it.' },
+  { q: 'Do I get an invoice?', a: 'Yes. After every payment you can open and print an invoice from the Plan and billing page. You can add your business name, address and GSTIN before you pay so they appear on it.' },
   { q: 'Can I switch plans later?', a: 'Yes. Cancel any time and keep the plan until the period you paid for ends, or move up to a bigger plan. Your lists, templates and reports are kept.' },
 ];
 

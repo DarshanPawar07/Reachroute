@@ -180,14 +180,12 @@ test('when verification is required, unverified accounts cannot start campaigns;
 
 // ---------------------------------------------------------------- password reset
 
-test('forgot password: unknown addresses are told so, one email per minute for real ones', T, async () => {
+test('forgot password: unknown addresses receive the same response, one email per minute for real ones', T, async () => {
   const u = await newUser();
   const ghost = `nobody-${Date.now()}@example.com`;
 
   const a = await call('POST', '/api/auth/forgot-password', { json: { email: ghost } });
-  assert.equal(a.status, 404, say(a));
-  assert.equal(a.body.code, 'no_account');
-  assert.match(a.body.error, /no account/i);
+  assert.equal(a.status, 200, say(a));
 
   const b = await call('POST', '/api/auth/forgot-password', { json: { email: u.email } });
   assert.equal(b.status, 200, say(b));
@@ -198,8 +196,8 @@ test('forgot password: unknown addresses are told so, one email per minute for r
   assert.equal(mailsTo(ghost).length, 0, 'unknown address gets no email');
 
   const again = await call('POST', '/api/auth/forgot-password', { json: { email: u.email } });
-  assert.equal(again.status, 429, 'a second request within a minute is told to wait');
-  assert.equal(again.body.code, 'cooldown');
+  assert.deepEqual(a, b);
+  assert.deepEqual(again, b);
   await sleep(300);
   assert.equal(mailsTo(u.email, RESET).length, 1, 'and sends nothing new');
 
@@ -314,4 +312,33 @@ test('a password reset signs out every device; accounts older than this feature 
   const old = await newUser();
   await User.collection.updateOne({ _id: new mongoose.Types.ObjectId(old.id) }, { $unset: { tokenVersion: '' } });
   assert.equal((await asUser(old.token)).status, 200);
+});
+
+test('registration and login report optional or required verification without marking accounts verified', T, async () => {
+  const old = config.requireEmailVerification;
+  try {
+    config.requireEmailVerification = false;
+    const u = await newUser();
+    assert.equal(u.registered.verificationRequired, false);
+    assert.equal(u.registered.user.emailVerified, false);
+    config.requireEmailVerification = true;
+    const login = await call('POST', '/api/auth/login', { json: { email: u.email, password: PASSWORD } });
+    assert.equal(login.body.verificationRequired, true);
+    assert.equal(login.body.user.emailVerified, false);
+    await waitForMails(u.email, /Confirm/);
+  } finally {
+    config.requireEmailVerification = old;
+  }
+});
+
+test('production without transactional delivery reports recovery unavailable for every address', T, async () => {
+  const prod = config.isProd;
+  try {
+    config.isProd = true;
+    const r = await call('POST', '/api/auth/forgot-password', { json: { email: 'offline@example.com' } });
+    assert.equal(r.status, 503);
+    assert.equal(r.body.code, 'recovery_unavailable');
+  } finally {
+    config.isProd = prod;
+  }
 });

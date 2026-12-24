@@ -3,10 +3,18 @@
 ## v2 WhatsApp-only rollout
 
 - Stop all old workers and back up MongoDB before the first v2 start. Keep BULK_EMAIL_ENABLED=false (default). DISPATCH_ENABLED controls WhatsApp dispatch separately while bulk email is paused.
-- Startup pauses running and scheduled email campaigns. Pending recipients stay in history. The API rejects new campaigns, test campaigns, rescheduling, retries, resends and resumes. SMTP connection checks, account emails and reply processing remain separate.
+- Startup pauses running and scheduled email campaigns. Pending recipients stay in history. The API rejects new campaigns, test campaigns, rescheduling, retries, resends and resumes. Mailbox checks, SMTP setup, test messages and IMAP polling are disabled. History, credential removal, pending cancellation, retention and stale-send recovery stay active. Only earlier actual email sends count against the rolling monthly allowance.
 - The default Pro price is ₹399 monthly or ₹3,990 yearly. Premium is ₹799 or ₹7,990. Startup updates only the original ₹699/₹6,990 and ₹1,499/₹14,990 pairs. Check custom plans in Admin against the public pricing page before taking payments.
 - Existing subscriptions, invoices and pending payment requests retain their original amounts. Review renewal terms with customers separately. Verify password resets and account verification on the chosen host before requiring email verification.
 - To restore email in a future release, restore the email UI and plan details, verify provider connectivity and test in staging before switching on BULK_EMAIL_ENABLED. Review paused campaigns individually.
+
+## Account delivery on hosts that block SMTP
+
+- For HTTPS delivery set RESEND_API_KEY in the backend secret store and TRANSACTIONAL_FROM_EMAIL to a verified sender. Set APP_URL to https://reachroute.online. The client never needs these credentials. Resend takes precedence over SMTP. Do not configure the key in tests.
+- With REQUIRE_EMAIL_VERIFICATION=false, signup and login allow unverified users without marking them verified. Without a mail provider production password recovery returns a service-unavailable message. This is suitable for a private preview only.
+- Before public signup, verify password reset and OTP delivery to a consenting test inbox, then use REQUIRE_EMAIL_VERIFICATION=true. Required verification without a configured provider prevents production startup. Monitor delivery failures in the server and provider logs.
+- A provider accepting a request does not confirm inbox delivery. Check the provider logs before retrying. Recovery replies are identical for known, unknown and rate-cooled addresses.
+- In frontend, run node qa/v2.mjs with CHROME_PATH after building to check signup, recovery, connection removal and yearly prices.
 
 ## Before deployment
 

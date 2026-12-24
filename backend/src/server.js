@@ -90,8 +90,9 @@ async function main() {
 
   if (config.dispatchEnabled) {
     whatsappEngine.start();
-    if (config.bulkEmailEnabled) emailEngine.start();
   } else logger.warn('Campaign dispatch disabled');
+  // Keep retention and crash recovery independent of outbound email.
+  emailEngine.start({ dispatch: config.dispatchEnabled && config.bulkEmailEnabled });
   wa.startLoops();
   healthMonitor = startHealthMonitor({ engine: whatsappEngine, ownedUserIds: wa.ownedUserIds });
 
@@ -99,7 +100,7 @@ async function main() {
   watchdog.start();
   auditPurge = startAuditPurge();
   attachmentPurge = startAttachmentPurge();
-  replyPoller = startReplyPoller();
+  if (config.bulkEmailEnabled) replyPoller = startReplyPoller();
   stopBilling = startBillingJob();
 
   server = http.createServer(app);

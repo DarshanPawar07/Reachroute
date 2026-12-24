@@ -13,7 +13,7 @@ if (URI && !/test/i.test(URI)) throw new Error('TEST_MONGO_URI must contain "tes
 const skip = URI ? false : 'set TEST_MONGO_URI to a throw-away database to run these tests';
 
 // A platform SMTP makes the email channel "ready" without any network access. Alert emails are switched off.
-process.env.SMTP_HOST ??= 'smtp.test.invalid';
+process.env.SMTP_HOST = 'smtp.test.invalid';
 process.env.SMTP_FROM_EMAIL ??= 'no-reply@test.invalid';
 process.env.ALERT_EMAILS = 'false';
 
@@ -580,5 +580,22 @@ test('v2 prices migrate the old pair once and preserve custom pricing', T, async
     assert.equal((await isolated.findOne({ key: 'pro' })).priceMonthly, 699);
   } finally {
     await isolated.deleteMany({});
+  }
+});
+
+test('paused email cannot connect mailboxes or send tests, but settings can be removed', T, async () => {
+  const u = await newUser();
+  const prev = config.bulkEmailEnabled;
+  config.bulkEmailEnabled = false;
+  try {
+    for (const path of ['settings/test', 'sender/code', 'imap/check', 'imap/enabled']) {
+      assert.equal((await call('POST', '/api/email/' + path, u)).status, 403);
+    }
+    for (const path of ['settings', 'imap']) {
+      assert.equal((await call('PUT', '/api/email/' + path, u)).status, 403);
+      assert.equal((await call('DELETE', '/api/email/' + path, u)).status, 200);
+    }
+  } finally {
+    config.bulkEmailEnabled = prev;
   }
 });

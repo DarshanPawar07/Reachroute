@@ -70,7 +70,7 @@ function UpiPanel({ request, upi, planName, onChange, onNote }) {
     }
     run('paid', async () => {
       await api(`/api/billing/upi/${r.id}/paid`, { method: 'POST', body: { utr: digits } });
-      onNote({ kind: 'success', text: 'Thank you. We will check the payment and confirm it, usually within a day. You will get an email.' });
+      onNote({ kind: 'success', text: 'Thank you. We will check the payment and confirm it, usually within a day. Check this page for updates.' });
       onChange();
     });
   };
@@ -83,7 +83,7 @@ function UpiPanel({ request, upi, planName, onChange, onNote }) {
     return (
       <Card className="space-y-2 border-emerald-600">
         <h2 className="text-lg font-semibold">Waiting for confirmation</h2>
-        <p className="text-sm text-stone-700">We received your payment details for the {planName} plan ({rupees(r.amount)}, reference {r.reference}, transaction {r.utr}). We check each payment against our bank and then switch your plan on. You will get an email.</p>
+        <p className="text-sm text-stone-700">We received your payment details for the {planName} plan ({rupees(r.amount)}, reference {r.reference}, transaction {r.utr}). We check each payment against our bank and then switch your plan on. Check this page for updates.</p>
       </Card>
     );
   }

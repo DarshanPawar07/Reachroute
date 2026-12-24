@@ -34,3 +34,5 @@ jobs:
         working-directory: frontend
       - run: CHROME_PATH="$(which google-chrome)" node qa/import.mjs
         working-directory: frontend
+      - run: CHROME_PATH="$(which google-chrome)" node qa/v2.mjs
+        working-directory: frontend

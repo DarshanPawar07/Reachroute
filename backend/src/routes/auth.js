@@ -29,7 +29,7 @@ function checkPassword(password) {
 const coded = (message, status, code) => Object.assign(bad(message, status), { code });
 
 const present = (user) => ({ id: user._id, email: user.email, emailVerified: isVerified(user) });
-const session = (user) => ({ token: signToken(user), user: present(user) });
+const session = (user) => ({ token: signToken(user), user: present(user), verificationRequired: config.requireEmailVerification });
 
 /** Run something after the response was sent. A failure is logged, never shown to the person. */
 const inBackground = (promise, what) => promise.catch((err) => log.warn({ err: err.message }, `could not ${what}`));
@@ -87,7 +87,7 @@ export function authRouter({ login: loginLimiter, register: registerLimiter, pas
       // If this fails the account still exists; it will be asked to accept before its first campaign.
       await recordAcceptance(user._id, { via: 'register', ip: req.ip, userAgent: req.get('user-agent') }).catch((err) => log.error({ err: err.message, userId: String(user._id) }, 'could not record acceptance'));
     }
-    inBackground(emailLink(user, 'verify'), 'send the verification email');
+    if (config.requireEmailVerification || !config.isProd) inBackground(emailLink(user, 'verify'), 'send the verification email');
     res.status(201).json(session(user));
   });
 
@@ -184,19 +184,21 @@ export function authRouter({ login: loginLimiter, register: registerLimiter, pas
 
   // ---------------------------------------------------------------- forgot / reset password
 
-  // Tells the person when there is no account for the address (instead of pretending a link was sent).
+  // Do not expose account existence, cooldown or delivery status.
   router.post('/forgot-password', ...use(passwordReset), async (req, res) => {
     const rawEmail = req.body?.email;
     if (typeof rawEmail !== 'string' || !rawEmail.trim()) throw coded('Enter your email address.', 400, 'email_required');
     const email = normalizeEmail(rawEmail);
     if (!email) throw coded('That does not look like an email address. Check it for typos (for example name@gmail.com).', 400, 'invalid_email');
 
-    const user = await User.findOne({ email }).select('email').lean();
-    if (!user) throw coded('No account found with this email. Check the spelling, or create an account.', 404, 'no_account');
-    if (await recentlyIssued(user._id, 'reset', EMAIL_COOLDOWN_MS)) throw coded('We just sent a reset link. Check your inbox and spam folder, or wait a minute before asking again.', 429, 'cooldown');
-
-    res.json({ ok: true, message: 'A reset link is on its way. It works for 1 hour.' });
-    inBackground(emailLink(user, 'reset'), 'send the reset email');
+    if (config.isProd && !config.platformSmtp && !config.resendApiKey) {
+      return res.status(503).json({ error: 'Password recovery is temporarily unavailable. Please contact support.', code: 'recovery_unavailable' });
+    }
+    res.json({ ok: true, message: 'If the account exists, check your email for reset instructions.' });
+    inBackground((async () => {
+      const user = await User.findOne({ email }).select('email').lean();
+      if (user && !await recentlyIssued(user._id, 'reset', EMAIL_COOLDOWN_MS)) await emailLink(user, 'reset');
+    })(), 'send the reset email');
   });
 
   router.post('/reset-password', ...use(accountToken), async (req, res) => {

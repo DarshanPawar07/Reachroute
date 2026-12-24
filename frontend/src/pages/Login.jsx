@@ -60,7 +60,7 @@ export default function Login({ initialMode = 'login' }) {
     setBusy(true);
     try {
       const data = mode === 'login' ? await login(email.trim(), password, { defer: true }) : await register(email.trim(), password, accepted, { defer: true });
-      if (data.user.emailVerified === false) {
+      if (data.user.emailVerified === false && data.verificationRequired !== false) {
         setPending({ token: data.token, email: data.user.email, sendNow: mode === 'login' });
         setMode('otp');
       } else {
@@ -78,7 +78,7 @@ export default function Login({ initialMode = 'login' }) {
 
   if (mode === 'otp' && pending) {
     return (
-      <AuthShell title="Check your email" subtitle="One more step. Enter the code we sent you to confirm this is your address." footer={<>Wrong account? <button className="font-semibold text-emerald-700 hover:underline" onClick={() => { setPending(null); switchMode('login'); }}>Back to log in</button></>}>
+      <AuthShell title="Check your email" subtitle="One more step. Enter your verification code to confirm this is your address." footer={<>Wrong account? <button className="font-semibold text-emerald-700 hover:underline" onClick={() => { setPending(null); switchMode('login'); }}>Back to log in</button></>}>
         <OtpStep email={pending.email} token={pending.token} sendNow={pending.sendNow} onVerified={finish} onBack={() => { setPending(null); switchMode('register'); }} />
       </AuthShell>
     );

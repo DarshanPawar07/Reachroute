@@ -112,6 +112,11 @@ export function buildApp(limiters, { isDraining = () => false } = {}) {
   app.use('/api/whatsapp/campaigns', campaignRouter(whatsappChannel, whatsappEngine, { createLimiter: limiters.createCampaign }));
   app.use('/api/whatsapp/replies', repliesRouter);
   app.use('/api/whatsapp', whatsappRouter({ connectLimiter: limiters.waConnect }));
+  // History and credential removal remain available without connecting to a mailbox.
+  app.use(['/api/email/settings', '/api/email/sender', '/api/email/imap', '/api/email/providers'], (req, res, next) => {
+    if (config.bulkEmailEnabled || ['GET', 'HEAD', 'DELETE'].includes(req.method)) return next();
+    return res.status(403).json({ error: 'Bulk email setup and mailbox checks are paused.' });
+  });
   app.use('/api/email/feedback', feedbackRouter(limiters));
   app.use('/api/email/replies', emailRepliesRouter());
   app.use('/api/email/imap', imapRouter(limiters));

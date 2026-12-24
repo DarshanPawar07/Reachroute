@@ -87,7 +87,7 @@ export const config = {
   // Where the web app lives. Links in password-reset and verification emails point here.
   appUrl: (process.env.APP_URL || (process.env.CORS_ORIGIN || 'http://localhost:5173').split(',')[0].trim()).replace(/\/$/, ''),
   // When true, accounts must confirm their email address before they can start campaigns.
-  // Needs a platform SMTP (SMTP_HOST) so verification emails can actually be sent.
+  // Production requires Resend or platform SMTP when verification is mandatory.
   requireEmailVerification: bool('REQUIRE_EMAIL_VERIFICATION', false),
 
   // ---- plans and billing ----
@@ -163,6 +163,8 @@ export const config = {
   // Local testing only: allow SMTP servers on localhost (Mailpit / MailHog).
   allowPrivateSmtp: bool('ALLOW_PRIVATE_SMTP'),
   // Optional platform-wide SMTP (e.g. Amazon SES), used when a user has not saved their own settings.
+  resendApiKey: process.env.RESEND_API_KEY?.trim() || '',
+  transactionalFrom: process.env.TRANSACTIONAL_FROM_EMAIL?.trim() || '',
   platformSmtp: process.env.SMTP_HOST
     ? {
         host: process.env.SMTP_HOST,
@@ -186,7 +188,9 @@ try {
 
 if (config.metricsToken && config.metricsToken.length < 16) throw new Error('METRICS_TOKEN must be at least 16 characters (or leave it empty to switch /metrics off)');
 
+if (config.resendApiKey && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(config.transactionalFrom)) throw new Error('Set TRANSACTIONAL_FROM_EMAIL to a verified sender for Resend');
 if (isProd) {
+  if (config.requireEmailVerification && !config.resendApiKey && !config.platformSmtp) throw new Error('Required verification needs a transactional email provider');
   if (config.jwtSecret.length < 32 || config.jwtSecret === 'dev-only-secret') throw new Error('Set JWT_SECRET to a random string of 32+ characters');
   if (config.encryptionKey.length < 32 || config.encryptionKey === 'dev-only-encryption-key') throw new Error('Set ENCRYPTION_KEY to a random string of 32+ characters');
   if (!publicUrl.startsWith('https://')) throw new Error('PUBLIC_URL must use https in production (unsubscribe links point to it)');
