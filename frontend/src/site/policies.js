@@ -8,7 +8,7 @@ const config = {
   retentionDays: Number(env.VITE_RETENTION_DAYS ?? 90),
   auditRetentionDays: Number(env.VITE_AUDIT_RETENTION_DAYS ?? 365),
 };
-export const VERSIONS = { terms: '2026-12-25', privacy: '2026-12-25' };
+export const VERSIONS = { terms: '2026-12-25', privacy: '2026-12-25.1' };
 export const DOC_NAMES = Object.keys(VERSIONS);
 // Pages anyone can read but nobody has to accept (they are linked from Terms).
 export const INFO_DOCS = { refunds: '2026-12-25' };
@@ -91,6 +91,7 @@ function privacy() {
         'To run your campaigns and keep the Service safe and working: signing you in, sending your messages, respecting opt-outs, limiting abuse, finding faults, and answering your questions. We do not sell your information or your recipients\' information, and we do not use it for advertising.',
       ] },
       { heading: '5. Who else sees it', paragraphs: [
+        'On selected public pages we use Vercel Web Analytics and Speed Insights to measure visits and loading performance. Vercel receives technical request information, including your IP address, browser and device information, and may receive a referring site origin. We exclude signed-in visits, forms, tools and account pages from these measurements. We do not send contact lists, message content or payment details to these tools.',
         'WhatsApp handles WhatsApp messages. For account and service emails, our configured provider (Resend or an SMTP provider) receives your email address and the message content. Our hosting and database providers store the data for us. For manual UPI payments we store the transaction reference and payment status. Your bank and UPI provider process the transfer. An administrator of the Service can see account details and counts for support and safety; they cannot read your message texts, passwords or mail server passwords. We share information with authorities only when the law requires it.',
       ] },
       { heading: '6. How long we keep it', paragraphs: [

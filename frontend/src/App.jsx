@@ -4,6 +4,7 @@ import { api } from './api.js';
 import { AuthProvider, useAuth } from './auth.jsx';
 import ConfirmHost from './components/ConfirmDialog.jsx';
 import Layout from './components/Layout.jsx';
+import { reportPublicPage } from './site/telemetry.js';
 import { applyHead } from './site/headClient.js';
 import { NotFound, PUBLIC_ROUTES, PublicLayout } from './site/routes.jsx';
 
@@ -56,7 +57,8 @@ function RequireAdmin({ children }) {
 
 /** Keeps the tab title and search tags right as people move between pages. */
 function RouteHead() {
-  const { pathname } = useLocation();
+  const { pathname, key } = useLocation();
+  useEffect(reportPublicPage, [key]);
   useEffect(() => applyHead(pathname), [pathname]);
   return null;
 }
